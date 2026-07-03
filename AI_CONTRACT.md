@@ -159,4 +159,4 @@ This contract is enforceable. Violations are failures.
 
 ## Specification Status
 
-"Planx 4.0 specification is frozen. Runtime work resumes."
+"DAG topology and runtime foundation are frozen. See ADR-001, ADR-004, ADR-005."
