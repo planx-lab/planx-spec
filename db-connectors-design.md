@@ -566,6 +566,31 @@ Order across the two connectors: **all of postgres (tasks 1-5) first**, then sql
 
 ---
 
+## 13. Performance Baselines & Cross-Connector Validation
+
+**Measured 2026-07-03**, Docker containers on Apple Silicon (darwin/arm64), local loopback (127.0.0.1). `batchRows=1000`, 7 columns (int/string/float/bool/timestamp/binary/null). NULL preservation verified (1000/10000 NULL notes correct in all three pipelines). All three pipelines: execution SUCCEEDED, 10,000 rows landed byte-equal to source.
+
+| Pipeline | Rows | Elapsed | Throughput | Notes |
+|----------|------|---------|------------|-------|
+| PG→PG (CopyFrom) | 10,000 | 0.65s | 15,385 rows/s | pgx binary COPY protocol |
+| MSSQL→MSSQL (INSERT tx) | 10,000 | 2.71s | 3,690 rows/s | prepared INSERT per row in transaction |
+| PG→MSSQL (cross-connector) | 10,000 | 2.72s | 3,676 rows/s | cross-DB gob overhead negligible |
+
+**Environment:** PostgreSQL 16.11-alpine + SQL Server 2025-latest in Docker containers, Apple Silicon, local loopback.
+
+### Cross-connector gob interop
+
+Cross-DB pipelines work because both connector repos register the `DBBatch` envelope under a shared wire name via `gob.RegisterName("planx.io/dbbatch.DBBatch", ...)`. This is the fix that enables `postgres-source → sqlserver-sink` (and the reverse) to decode each other's payloads across separate OS processes with independent per-process gob registries.
+
+### Analysis
+
+- **PG CopyFrom is ~4x faster than MSSQL INSERT** — expected. Postgres uses the binary COPY protocol (single bulk operation); SQL Server uses prepared INSERT per row inside a transaction (no native CopyFrom equivalent in `go-mssqldb`).
+- **Cross-connector overhead is negligible** — the PG→MSSQL throughput (3,676 rows/s) is essentially identical to the MSSQL→MSSQL throughput (3,690 rows/s). gob encode/decode of the `DBBatch` envelope is not the bottleneck; the sink driver's INSERT path dominates.
+
+**Note:** these are LOCAL loopback baselines for Alpha validation, not production benchmarks. Real-world throughput depends on network latency, DB load, schema width, and row size.
+
+---
+
 ### Footnote: confirmed against live codebase
 
 The following were read directly from `/Users/mw/workspace/repo/github.com/planx-lab/` during synthesis and ground the recommendations above:
