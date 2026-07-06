@@ -34,7 +34,8 @@ You MUST NOT:
 
 | Layer  | Allowed Responsibilities |
 |------|--------------------------|
-| Engine | Process mgmt, DAG, flow control |
+| Engine | Process mgmt, DAG execution, flow control |
+| Runtime | Topological Scheduler (ADR-004 §1), Merge Coordinator (ADR-005 §3) |
 | SDK | Runtime, gRPC, sessions, batching |
 | Plugin | Business logic only |
 

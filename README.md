@@ -33,7 +33,22 @@ Any document here is considered:
 
 ### Canonical Specifications
 - `planx-spec.md`  
-  Defines the canonical Planx Pipeline Specification (v4).
+  Defines the canonical Planx Pipeline Specification (v4 DAG topology).
+- `dag-spec.md`  
+  Static DAG PipelineSpec schema: nodes, edges, cardinality constraints.
+- `dag-runtime.md`  
+  Runtime semantics summary: execution, parallelism, broadcast, merge, ACK, backpressure.
+- `dag-validation.md`  
+  Structural validation rules (V-001 through V-020).
+- `dag-designer.md`  
+  UI constraints for the Visual Pipeline Designer.
+
+### Architecture Decision Records
+- `adr/`  
+  Architecture Decision Records. See `adr/README.md` for index.
+  - `adr/001-static-dag-pipeline.md` — Linear → DAG topology
+  - `adr/004-runtime-foundation.md` — Execution, parallelism, delivery, failure, tenant, backpressure, ordering
+  - `adr/005-batch-identity-and-merge.md` — BatchID, broadcast, merge, ACK
 
 ### AI Governance
 - `AI_CONTRACT.md`  
@@ -95,7 +110,8 @@ Any changes beyond clarification require explicit versioning and review.
 ## Specification Status
 
 > [!IMPORTANT]
-> **Planx 4.0 specification is frozen. Runtime work resumes.**
-> No behavioral or structural changes are allowed without a new specification version.
+> **DAG topology and runtime foundation are frozen.**
+> ADR-001, ADR-004, and ADR-005 define the binding architecture.
+> No behavioral or structural changes are allowed without a new ADR.
 
 ---
