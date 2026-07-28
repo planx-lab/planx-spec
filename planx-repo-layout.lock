@@ -24,11 +24,10 @@ Allowed top-level repositories only:
 ## Connector repo pattern
 
 planx-plugin-{connector}/
-├── cmd/{source,processor,sink}/main.go
+├── cmd/plugin/main.go          # single entry point; declares all components via sdk.Serve
 ├── internal/{source,processor,sink}/
-├── manifests/{connector}-{kind}.yaml
-├── examples/
-├── AI.md
+├── go.mod
+├── AGENTS.md
 ├── README.md
 └── repo.lock
 

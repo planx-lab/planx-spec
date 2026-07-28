@@ -35,17 +35,20 @@ spec:
   nodes:
     - id: src
       kind: source
-      plugin: source-hello
+      plugin_id: source-hello
+      component_id: source
       config:
         interval: 5s
     - id: proc
       kind: processor
-      plugin: processor-transform
+      plugin_id: processor-transform
+      component_id: processor
       config:
         field: value
     - id: snk
       kind: sink
-      plugin: sink-stdout
+      plugin_id: sink-stdout
+      component_id: sink
   edges:
     - from: src
       to: proc

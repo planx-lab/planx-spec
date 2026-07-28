@@ -221,7 +221,7 @@ Rejected: unbounded in-flight (source emits faster than merge drains →
 
 | Aspect | Rule |
 |--------|------|
-| Edge channel | `chan *RuntimeBatch`, capacity = InFlight limit |
+| Edge channel | `chan *RuntimeBatch`, capacity = `DefaultEdgeBuffer` (16, ADR-007 §2); distinct from the InFlight limit (§5) |
 | Engine-internal sharing | Broadcast sends the **same `*RuntimeBatch` pointer** to every out-edge (ADR-005 §2); the struct is immutable |
 | `pb.Batch` immutability | `RuntimeBatch.Raw` is never mutated; plugins receive the protobuf as-is |
 | Cross-process copy | Arises only at the gRPC boundary via protobuf serialization; the engine performs no manual `copy()` |

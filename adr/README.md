@@ -17,6 +17,10 @@ This directory contains Architecture Decision Records (ADRs) for Planx 4.0.
 | [009](009-component-model.md) | Component Model & PipelineSpec Reference | ACCEPTED |
 | [010](010-config-schema.md) | ConfigSchema | ACCEPTED |
 | [011](011-capabilities-visibility-documentation.md) | Capabilities, Visibility & Documentation | ACCEPTED |
+| [012](012-component-reference-runtime-node.md) | Component Reference in RuntimeNode | ACCEPTED |
+| [013](013-discover-schema-rpc.md) | DiscoverSchema RPC (table/column discovery) | ACCEPTED |
+| [014](014-rust-plugin-language-not-engine-rewrite.md) | Rust as Plugin Language, Not Engine Rewrite | ACCEPTED |
+| [015](015-runtime-modes-external-grpc-not-universal-dataplane.md) | Runtime Modes: External gRPC, Not Universal Dataplane | ACCEPTED |
 
 ## Reading Order
 
@@ -27,7 +31,9 @@ For implementers, read in this order:
 3. **ADR-005** — How does data flow through the DAG? (BatchID, broadcast, merge, ACK)
 4. **ADR-006** — How is the runtime structured to deliver ADR-004/005? (Single Runtime, RuntimeBatch, MergeState, Scheduler, InFlight) — **read before Stage 5C implementation**
 5. **ADR-007** — Edge channel element type, capacity, ownership — **read before writing any edge-channel code**
-6. **ADR-008..011** — Plugin Discovery Protocol (self-describing plugins, Component model, ConfigSchema, Capabilities/Visibility/Documentation) — **read before implementing the new plugin protocol**
+6. **ADR-008..013** — Plugin Discovery Protocol (self-describing plugins, Component model, ConfigSchema, Capabilities/Visibility/Documentation, Component reference propagation, DiscoverSchema) — **read before implementing the plugin protocol**
+7. **ADR-014** — Rust is a future plugin language; the engine stays Go
+8. **ADR-015** — Runtime modes (EXTERNAL_GRPC is the only implemented mode)
 
 ## Status Legend
 

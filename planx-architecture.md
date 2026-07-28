@@ -97,22 +97,16 @@ mysql, postgres, kafka, http, file, redis, s3, opensearch, ...
 
 Repository naming: `planx-plugin-{connector}`
 
-A connector repo CAN contain multiple plugin binaries:
+A connector repo ships **one self-describing binary** that may contain multiple
+components (source/sink/processor). There are no YAML manifests — the binary
+describes itself via the `Discover` RPC (ADR-008); `manifests/` is on every
+`repo.lock` FORBIDDEN list.
 
 ```
 planx-plugin-mysql/
-├── cmd/
-│   ├── source/main.go     → mysql-source binary
-│   └── sink/main.go       → mysql-sink binary
-├── internal/
-│   ├── source/
-│   └── sink/
-├── manifests/
-│   ├── mysql-source.yaml
-│   └── mysql-sink.yaml
-├── AI.md
-├── README.md
-└── repo.lock
+├── cmd/plugin/main.go          # single entry point; declares all components via sdk.Serve
+├── internal/{source,sink}/     # one package per component; SPI implementations
+├── go.mod / repo.lock / AGENTS.md / README.md
 ```
 
 A connector does NOT have to implement all capabilities. Example:
@@ -135,7 +129,9 @@ http-sink
 transform
 ```
 
-Each plugin has its own `manifest.yaml`. The Registry stores plugins individually.
+Each plugin binary is spawned, called via `Discover`, and its self-description
+(`PluginDescriptor` + `ComponentDescriptor`s) is cached by the Registry
+(ADR-008). The Registry stores plugins individually.
 
 ### Layer 3 — Connector Capability (UI)
 
@@ -151,14 +147,16 @@ capabilities: [source, sink]
 
 ## 4. Plugin Discovery Model
 
-Planx 4.0 uses a **Manifest-First Plugin Model**.
+Planx 4.0 uses a **Self-Describing Plugin Model** (ADR-008).
 
-- Engine discovers plugins via filesystem directories.
-- Each plugin subdirectory contains:
-  - One executable artifact
-  - One `manifest.yaml`
-
-Runtime handshake exists internally but is NOT the discovery mechanism.
+- The engine discovers plugins via filesystem directories; each plugin
+  subdirectory contains one executable artifact (`<root>/<id>/plugin`).
+- At startup the engine spawns each plugin briefly, calls the `Discover` RPC,
+  and caches the returned `PluginDescriptor` (identity, components,
+  ConfigSchema, capabilities). The probe process is then killed; runtime
+  processes are managed separately by the pool.
+- There are **no `manifest.yaml` files** — the binary is the single source of
+  truth. (Supersedes the earlier manifest-first loader; see ADR-008.)
 
 ---
 

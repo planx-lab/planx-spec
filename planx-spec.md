@@ -49,7 +49,8 @@ PipelineSpec follows Kubernetes-style resource conventions:
 |-------|------|----------|-------------|
 | `id` | string | YES | Unique node identifier within pipeline |
 | `kind` | string | YES | `source` \| `processor` \| `sink` |
-| `plugin` | string | YES | Plugin name (must exist in registry) |
+| `plugin_id` | string | YES | Plugin identifier (must exist in registry) |
+| `component_id` | string | YES | Component within the plugin (ADR-009) |
 | `config` | object | NO | Plugin-specific configuration (opaque) |
 
 ### EdgeSpec
