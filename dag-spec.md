@@ -26,7 +26,7 @@ There is no backward compatibility requirement.
 PipelineSpec follows Kubernetes-style resource conventions.
 
 ```yaml
-apiVersion: planx.io/v4
+apiVersion: planx/v4
 kind: Pipeline
 metadata:
   name: my-pipeline
@@ -64,7 +64,7 @@ spec:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `apiVersion` | string | YES | Must be `planx.io/v4` |
+| `apiVersion` | string | YES | Must be `planx/v4` |
 | `kind` | string | YES | Must be `Pipeline` |
 | `metadata` | Metadata | YES | Pipeline metadata |
 | `spec` | Spec | YES | Pipeline definition |

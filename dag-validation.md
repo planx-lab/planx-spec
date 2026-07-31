@@ -41,8 +41,8 @@ Error: "metadata.{field} is required"
 ### V-002: API Version
 
 ```
-Rule: apiVersion must be "planx.io/v4"
-Error: "apiVersion must be planx.io/v4, got {value}"
+Rule: apiVersion must be "planx/v4"
+Error: "apiVersion must be planx/v4, got {value}"
 ```
 
 ### V-003: Kind

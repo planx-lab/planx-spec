@@ -251,7 +251,7 @@ It updates in real-time as nodes and edges are added, removed, or reconfigured.
 ### 7.2 Representation
 
 ```yaml
-apiVersion: planx.io/v4
+apiVersion: planx/v4
 kind: Pipeline
 metadata:
   name: my-pipeline

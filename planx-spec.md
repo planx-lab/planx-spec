@@ -36,7 +36,7 @@ PipelineSpec follows Kubernetes-style resource conventions:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `apiVersion` | string | YES | Must be `planx.io/v4` |
+| `apiVersion` | string | YES | Must be `planx/v4` |
 | `kind` | string | YES | Must be `Pipeline` |
 | `metadata.name` | string | YES | Unique pipeline identifier |
 | `metadata.tenantId` | string | YES | Owning tenant identifier |
