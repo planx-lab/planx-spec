@@ -71,9 +71,13 @@ Error: "pipeline must have exactly 1 source, got {count}"
 ### V-006: Sink Cardinality
 
 ```
-Rule: Exactly 1 node with kind = "sink"
-Error: "pipeline must have exactly 1 sink, got {count}"
+Rule: At least 1 node with kind = "sink"  (ADR-016: relaxed from exactly 1 to ≥1)
+Error: "pipeline must have at least 1 sink, got {count}"
 ```
+
+Multiple terminal Sinks are required fan-out: every reachable Sink receives
+each BatchID (ADR-016). All Sinks are required — none is optional or
+best-effort.
 
 ### V-007: Valid Node Kinds
 

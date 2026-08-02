@@ -301,6 +301,11 @@ ack(batchID) is emitted AFTER:
   3. All descendant paths of batchID have terminated successfully
 ```
 
+> **Multi-Sink (ADR-016 §3):** when ≥1 Sink exists, "Sink.WriteBatch returns success"
+> means **every required terminal Sink** has written the batch, not any single Sink.
+> ACK is still emitted once, at batch completion; count/window remain (1, 1).
+> The N=1 case is unchanged by this clause.
+
 **ACK chain:**
 
 ```

@@ -121,12 +121,14 @@ An edge MAY NOT carry:
 | Minimum nodes | 2 (1 source + 1 sink) |
 | Maximum nodes | Unbounded |
 | Source nodes | Exactly 1 |
-| Sink nodes | Exactly 1 |
+| Sink nodes | 1 or more (ADR-016) |
 | Processor nodes | 0..N |
 | Node ID uniqueness | Must be unique within pipeline |
 | Edge `from` and `to` | Must reference existing node IDs |
 
-A pipeline with only `source → sink` (zero processors) is valid.
+A pipeline with only `source → sink` (zero processors) is valid. Multiple
+terminal Sinks are valid fan-out (required broadcast, ADR-016): every reachable
+Sink receives each BatchID.
 
 ### 4.2 Processor I/O Cardinality (data-flow contract)
 

@@ -21,6 +21,7 @@ This directory contains Architecture Decision Records (ADRs) for Planx 4.0.
 | [013](013-discover-schema-rpc.md) | DiscoverSchema RPC (table/column discovery) | ACCEPTED |
 | [014](014-rust-plugin-language-not-engine-rewrite.md) | Rust as Plugin Language, Not Engine Rewrite | ACCEPTED |
 | [015](015-runtime-modes-external-grpc-not-universal-dataplane.md) | Runtime Modes: External gRPC, Not Universal Dataplane | ACCEPTED |
+| [016](016-multi-sink-completion-ack.md) | Multi-Sink Fan-Out Completion, ACK, and InFlight Semantics | ACCEPTED |
 
 ## Reading Order
 
@@ -34,6 +35,7 @@ For implementers, read in this order:
 6. **ADR-008..013** — Plugin Discovery Protocol (self-describing plugins, Component model, ConfigSchema, Capabilities/Visibility/Documentation, Component reference propagation, DiscoverSchema) — **read before implementing the plugin protocol**
 7. **ADR-014** — Rust is a future plugin language; the engine stays Go
 8. **ADR-015** — Runtime modes (EXTERNAL_GRPC is the only implemented mode)
+9. **ADR-016** — Multi-Sink fan-out: completion ledger, ACK, InFlight (extends ADR-005 §4 + ADR-006 §5) — **read before relaxing Sink cardinality**
 
 ## Status Legend
 

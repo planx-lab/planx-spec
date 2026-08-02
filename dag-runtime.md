@@ -200,7 +200,7 @@ runtime implementation work):
 | Scheduler | Kahn levels + goroutine-per-node + bounded-channel-per-edge, inside `dagExecutor` | ADR-006 §3 |
 | `MergeState` | `map[BatchID]*MergeState` join by BatchID equality (not lockstep) | ADR-006 §4 |
 | ACK & InFlight | Batch-scoped ACK; InFlight limit default 64 (16..1024) bounds merge memory | ADR-006 §5 |
-| Edge Channel & Ownership | `chan *RuntimeBatch` cap=InFlight; immutable shared pointer; copy only at gRPC | ADR-006 §6 |
+| Edge Channel & Ownership | `chan *RuntimeBatch` cap=`DefaultEdgeBuffer` (16, ADR-007 §2); immutable shared pointer; copy only at gRPC | ADR-006 §6 |
 
 ---
 

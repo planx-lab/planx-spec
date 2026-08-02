@@ -67,7 +67,7 @@ Edges are **unconditional, unweighted, and carry no metadata**.
 | Constraint | Value |
 |------------|-------|
 | Source nodes | Exactly 1 |
-| Sink nodes | Exactly 1 |
+| Sink nodes | 1 or more (ADR-016) |
 | Processor nodes | 0..N |
 | Node ID uniqueness | Enforced |
 | Edge referential integrity | Enforced |
@@ -78,12 +78,13 @@ Edges are **unconditional, unweighted, and carry no metadata**.
 - **Fan-out (Broadcast)**: A → B, A → C
 - **Fan-in (Merge)**: A → C, B → C
 - **Diamond**: A → B → D, A → C → D
+- **Multi-Sink fan-out**: A → B, A → C where B and C are both Sinks (ADR-016)
 
 ### Forbidden Topologies
 
 - Cycle (enforced by V-018)
 - Multiple sources (enforced by V-005)
-- Multiple sinks (enforced by V-006)
+- Zero sinks (enforced by V-006)
 - Disconnected nodes (enforced by V-019)
 - Self-loops (enforced by V-012)
 

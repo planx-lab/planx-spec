@@ -197,6 +197,11 @@ The source MAY emit the next RuntimeBatch before the previous is acknowledged
 | Configurable range | 16 .. 1024 |
 | Enforcement | Source emission gated by a semaphore of size InFlight |
 
+> **Multi-Sink (ADR-016 §4):** the InFlight token is released **once per batch**,
+> at completion (all required terminal Sinks written), not once per Sink write.
+> The 1-acquire/1-release invariant is preserved — generalized from "per write"
+> to "per all-sinks-written". Default and range unchanged.
+
 Backpressure chain (ADR-004 §6):
 
 ```
