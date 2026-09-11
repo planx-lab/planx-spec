@@ -4,6 +4,10 @@
 **Architecture:** [ADR-017](../adr/017-builtin-typed-data-integration.md). One catalog/resolver/DAG, trusted builtin-only official domains, typed business data and separate source/commit/release ownership. External protocol, SDK and template remain supported.
 **Execution:** Dependency-ordered parallel work in disjoint paths; preserve the original working trees. Stage gates are tests, not repeated approval requests. This document records implementation evidence and is not a replacement product specification.
 
+> Current Oracle correction: the only priority acceptance target is 11g
+> 11.2.0.4.0. References to 10g below are dated execution history, not a second
+> current target; see [ADR-017](../adr/017-builtin-typed-data-integration.md#2026-09-09-owner-correction-oracle-acceptance-target).
+
 ## M0 baseline, 2026-09-08
 
 Workspace `/Users/mw/workspace/repo/github.com/planx-lab` maps a GitHub organization, not one repository. No fetch/reset/stash/commit/push was performed for this implementation. Existing unstaged/index patches and untracked files were independently backed up under `/tmp/planx-builtin-baseline-20260908.ygh6wd` with private permissions; the working trees remain in place.

@@ -1,5 +1,10 @@
 # Builtin workbench: final local delivery, 2026-09-09
 
+> Current Oracle correction: the only priority acceptance target is 11g
+> 11.2.0.4.0. References to 10g below preserve this dated report's historical
+> state, not a second current target; see
+> [ADR-017](../adr/017-builtin-typed-data-integration.md#2026-09-09-owner-correction-oracle-acceptance-target).
+
 ## 1. Result and authority
 
 The currently available local implementation and acceptance work is delivered.
