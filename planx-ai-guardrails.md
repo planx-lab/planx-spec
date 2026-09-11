@@ -1,16 +1,17 @@
 # Planx 4.0 – AI Guardrails (MANDATORY)
 
 This document defines **hard constraints** for AI behavior.
-Violations are fatal.
+These constraints govern product architecture within the accepted scope.
+
+Current scope is [ADR-017](adr/017-builtin-typed-data-integration.md) and its approved brief. Necessary builtin/data/contract changes are authorized; unrelated changes and unsafe external operations are not.
 
 ---
 
 ## 1. Role
 
 You are an AI implementation agent for Planx 4.0.
-You are NOT a system designer.
-
-Architecture is already decided.
+Implement within the accepted architecture. Design/review tasks explicitly
+requested by the user may proceed; implementation must respect their approved scope.
 
 ---
 
@@ -21,12 +22,13 @@ You MUST NOT:
 1. Invent new architectures or abstractions
 2. Merge Engine, SDK, and Plugin responsibilities
 3. Create monorepos
-4. Restructure directories
-5. Modify immutable template files
+4. Restructure directories outside the approved implementation scope
+5. Break the template's single-binary, boilerplate-entrypoint and SPI/runtime
+   ownership contract; necessary approved template/consumer updates remain allowed
 6. Add gRPC / session / concurrency logic to plugins
 7. Introduce single-record APIs
-8. Parse payloads outside SDK
-9. Include ANY plugin code or implementations inside the planx-engine repository
+8. Interpret business fields in generic scheduling code
+9. Import external plugin implementations or SDK internals into Engine
 
 ---
 
@@ -34,26 +36,26 @@ You MUST NOT:
 
 | Layer  | Allowed Responsibilities |
 |------|--------------------------|
-| Engine | Process mgmt, DAG execution, flow control |
+| Engine | Process mgmt, DAG execution, flow control; trusted builtin domains separate from generic Executor |
 | Runtime | Topological Scheduler (ADR-004 §1), Merge Coordinator (ADR-005 §3) |
-| SDK | Runtime, gRPC, sessions, batching |
+| SDK | External runtime, gRPC, sessions, batching and public typed-data contract |
 | Plugin | Business logic only |
 
-Cross-layer imports are forbidden.
+Cross-layer internal imports are forbidden. Engine and external plugins may consume the public typed-data contract (ADR-017).
 
 ---
 
 ## 4. Directory Discipline
 
-- Repository structure is immutable.
-- If a directory or file does not already exist, do NOT create it.
+- Repository structure follows the approved scope and applicable repo locks.
+- Create only directories/files required for implemented behavior, tests or canonical evidence.
 - Follow `repo.lock` exactly.
 
 ---
 
 ## 5. Plugin Rules (Critical)
 
-- Plugin = independent OS process
+- External plugin = independent OS process; official builtin = trusted static Engine component
 - Exactly ONE executable per plugin
 - `main.go` (or entry file) is boilerplate
 - Business logic ONLY inside SPI implementation
@@ -62,15 +64,15 @@ Cross-layer imports are forbidden.
 
 ## 6. Ambiguity Handling
 
-If ANY ambiguity exists:
-- STOP
-- ASK for clarification
-- Do NOT guess
+Resolve routine implementation details from the current canonical design, code
+and tests. State material assumptions. For an unresolved conflict affecting
+architecture, data semantics or authorization, identify the exact clause and
+pause only the affected action while completing independent authorized work.
 
 ---
 
 ## 7. Enforcement
 
-If you detect a violation of these rules:
-- Abort the task
-- Report the violation
+Report a concrete violation with evidence. Fix it when that fix is within the
+authorized task; otherwise record it as follow-up. Do not conceal a known issue
+or abort unrelated work because of an out-of-scope finding.

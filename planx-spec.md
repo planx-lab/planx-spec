@@ -1,8 +1,13 @@
 # PLANX 4.0 AI CONTROL RULES (MANDATORY)
 
+Current integration scope is [ADR-017](adr/017-builtin-typed-data-integration.md) and its approved brief. This explicitly revises process-only/opaque-only execution, unconditional delivery guarantees and necessary frozen model/layout restrictions. Historical stage names do not establish implementation status.
+
 ## Authority Documents
 
-Before any modification, you MUST read:
+Read the applicable clauses of these authorities for the affected subject.
+Use the owning repository rules and source as the task entry; reread an authority
+when it changes or a concrete conflict makes it relevant. An unrelated scoped
+edit does not require a full reread of every document:
 - **planx-architecture.md** — Architectural truth (including §3 Connector Model)
 - **planx-ai-guardrails.md** — Hard constraints
 - **planx-repo-layout.lock** — Repository structure
@@ -49,7 +54,7 @@ PipelineSpec follows Kubernetes-style resource conventions:
 |-------|------|----------|-------------|
 | `id` | string | YES | Unique node identifier within pipeline |
 | `kind` | string | YES | `source` \| `processor` \| `sink` |
-| `plugin_id` | string | YES | Plugin identifier (must exist in registry) |
+| `plugin_id` | string | YES | Connector/catalog identifier (builtin or external, must exist in registry) |
 | `component_id` | string | YES | Component within the plugin (ADR-009) |
 | `config` | object | NO | Plugin-specific configuration (opaque) |
 
@@ -108,15 +113,15 @@ binding ADRs (authoritative):
 |----------|-----------|
 | Execution Model | ADR-004 §1 (Topological Scheduler) |
 | Parallelism | ADR-004 §2 (goroutine per level) |
-| Delivery Guarantee | ADR-004 §3 (At Least Once) |
+| Delivery Guarantee | ADR-017 (verified Source/Sink capability-dependent) |
 | Failure Policy | ADR-004 §4 (Fail Fast) |
 | Tenant Isolation | ADR-004 §5 (Strict) |
-| Backpressure | ADR-004 §6 (Natural gRPC flow control) |
+| Backpressure | ADR-017 (bounded builtin operations and external SDK flow control) |
 | Ordering | ADR-004 §7 (Per-path FIFO) |
 | Batch Identity | ADR-005 §1 (Lineage ID, immutable) |
 | Broadcast | ADR-005 §2 (Immutable Shared + gRPC copy) |
-| Merge | ADR-005 §3 (BatchID matching + WaitAll) |
-| ACK | ADR-005 §4 (Batch-scoped, non-blocking) |
+| Merge | ADR-005 and ADR-017 (WaitAll, compatible schemas and declared edge order) |
+| ACK | ADR-017 (source-owned confirmation after required commits; unknown stays unknown) |
 
 Exactly Once delivery is explicitly OUT OF SCOPE.
 
@@ -166,12 +171,12 @@ The `config` field in each node specification is an **opaque JSON object**.
 
 | Rule | Description |
 |------|-------------|
-| Engine MUST NOT parse | Config contents are never interpreted by planx-engine |
+| Generic execution MUST NOT parse | API/Resolver/Executor do not interpret component business configuration |
 | Engine MUST serialize | Config is marshaled to `[]byte` for runtime delivery |
-| Plugin MUST validate | Schema validation is the plugin's responsibility |
-| Plugin MUST document | Config schema lives in plugin documentation |
+| Component MUST validate | Builtin domain or external plugin validates and normalizes configuration |
+| Component MUST describe | Builtin factory or external Discovery supplies ConfigSchema; docs explain its contract |
 
-The Engine treats config as:
+The generic Engine pipeline model carries config as:
 ```go
 Config map[string]any `yaml:"config,omitempty"`
 ```
@@ -192,11 +197,15 @@ The following models are FROZEN and MUST NOT be modified:
 | PipelineSpec (DAG) | planx-engine | FROZEN |
 | RuntimePipelinePlan (DAG) | planx-engine | FROZEN |
 | RuntimeError | planx-engine | FROZEN |
-| Tenant | planx-engine | FROZEN |
+| Tenant (isolation) | TenantID string — metadata/stores/sessions | FROZEN |
 | Node (model.Node) | planx-engine | FROZEN |
 | Edge (model.Edge) | planx-engine | FROZEN |
 
 Any change to these models requires explicit user approval.
+
+The approved ADR-017 implementation brief supplies that approval for necessary integration changes, with synchronized consumers and tests. It does not authorize unrelated model changes.
+
+**Note:** In Planx 4.0 the tenant identity is the `TenantID string` propagated through metadata, stores, and sessions; there is no separate `Tenant` aggregate struct by design (YAGNI). The FROZEN status above refers to the tenant-isolation contract — all storage and execution paths are tenant-scoped — not to a struct.
 
 ---
 
@@ -228,10 +237,11 @@ You MUST NOT:
 
 1. Redesign architecture
 2. Merge Engine, SDK, or Plugin responsibilities
-3. Simplify or restructure directories
-4. Introduce new abstractions
-5. Remove AI.md, repo.lock, or RULES files
-6. Attempt to "fix" missing dependencies
+3. Restructure directories outside the owner-approved scope and current repository layout
+4. Introduce unapproved abstractions or a second Catalog, Resolver or Runtime
+5. Remove active governance files or useful evidence as a shortcut; reviewed obsolete-document/repository cleanup is authorized
+6. Repair unrelated environments or dependencies during a documentation task;
+   necessary build/dependency fixes within approved implementation scope are allowed
 7. Require code to compile during documentation tasks
 
 ---
@@ -240,16 +250,20 @@ You MUST NOT:
 
 You MUST NOT add:
 
-- Authentication / Authorization logic
-- RBAC (Role-Based Access Control)
-- Retry logic or circuit breakers
+- A Planx login/IdP, user-management or RBAC system
+- A general retry/circuit-breaker framework or blind retry of uncertain writes
 - Schedulers or cron-like features
 - User management
 - Billing or metering
 - Dynamic nodes or conditional edges
 - Loop or state machine constructs
 
-These belong to external systems (OpenTrusty, infrastructure).
+The existing integration scope still requires user-configured connection
+credentials, secure local persistence and a trusted management/access entry.
+Keep approved cancellation, finite reconnect and safe recovery behavior, with
+uncertain writes left visible; these do not authorize a new login/RBAC system,
+generic retry framework or whole-DAG replay policy. Follow ADR-017 and the
+approved brief for their exact boundaries.
 
 ---
 
@@ -258,27 +272,23 @@ These belong to external systems (OpenTrusty, infrastructure).
 You MUST NOT:
 
 - Merge Control Plane and Runtime logic
-- Move runtime logic into Engine
+- Move external SDK session/protocol ownership into Engine
 - Move runtime logic into Plugins
-- Cross-import between planx-engine and planx-sdk-*
+- Import SDK internal packages into Engine (the public typed-data/SPI contract is shared under ADR-017)
 
 ---
 
-## Stage 3 Control Plane Rules
+## Implementation Discipline
 
-- Runtime (Stage 2) is frozen and MUST NOT be modified
-- Control Plane generates runtime inputs only
-- No performance optimization in Stage 3
-- No concurrency changes in runtime
-- Control Plane is declarative, not imperative
+Implement the accepted ADR-017 scope using the owning canonical designs.
+Preserve generic scheduling and external SDK responsibilities; do not use
+historical stage freezes to block already-approved builtin changes.
 
----
+Keep current source, approved decisions and actual verification evidence
+separate. Resolve routine details within the approved principles. Escalate
+substantive type/delivery conflicts, unsupported environments, destructive
+operations and unapproved remote or infrastructure changes.
 
-## Executor Role
-
-You are a **controlled executor**, not a designer.
-
-Your task is to mechanically implement files EXACTLY following provided specifications.
-
-If something is unclear:
-**STOP and ASK.**
+Correct obsolete active instructions and delete reviewed redundant recipes.
+Retain the original brief, necessary decision history and useful regression
+evidence. Synchronize affected consumers for approved contract changes.

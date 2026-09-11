@@ -1,37 +1,61 @@
-PLANX 4.0 – REPOSITORY LAYOUT (IMMUTABLE)
+PLANX 4.0 REPOSITORY LAYOUT
 
-Allowed top-level repositories only:
+Authority: adr/017-builtin-typed-data-integration.md and its approved brief.
+This local org workspace has Git metadata but is not a Go module. Each retained
+product repository remains independent; run Git/build commands in the intended checkout. Official builtin integration does not require new
+database repositories or a monorepo migration.
 
-# Core
-- planx-engine
-- planx-proto
-- planx-sdk-go
-- planx-sdk-rust
-- planx-sdk-py
+## Current local repositories
 
-# UI
-- planx-designer
-- planx-admin
+planx-spec                         Canonical specifications, ADRs and acceptance
+planx-proto                        External plugin protocol and generated bindings
+planx-common                       Engine-side infrastructure utilities
+planx-engine                       DAG orchestration and official builtin domains
+planx-sdk-go                       Public typed data/SPI and external SDK runtime
+planx-designer                     Unified design and monitoring frontend
+planx-plugin-template-go           Genuine external connector template
+planx-plugin-processor-passthrough Protected external protocol regression
+planx-plugin-sink-stdout           Protected external protocol regression
 
-# Templates (support Source + Processor + Sink in one repo)
-- planx-plugin-template-go
-- planx-plugin-template-rust
-- planx-plugin-template-py
+SDK, template and regression repositories are required assets, not duplicate
+official builtin implementations. Preserve their existing local changes.
+The protocol may support other languages; that is not authorization to create
+unused SDK/template repositories in this workspace.
 
-# Connectors (named by external system, NOT by SPI type)
-- planx-plugin-*  (e.g., planx-plugin-mysql, planx-plugin-kafka, planx-plugin-http)
+## Ownership
 
-## Connector repo pattern
+- Official Source, Processor, Sink and Lookup implementations live in Engine
+  domain packages. Database drivers and business-field algorithms do not enter
+  the generic Executor.
+- Public transport-independent Typed Records live in planx-sdk-go. Engine may
+  use that public contract, never SDK internal runtime packages.
+- External connectors use the SDK and one self-describing binary per connector.
+  The binary can contain multiple Source/Processor/Sink components and describes
+  itself through Discover. No YAML manifests or separate per-component binaries.
+- Builtin and external components share one Catalog, Resolver and DAG Runtime.
+  Preserve existing plugin_id/component_id references.
+- Designer owns the single UI. Engine embeds its built assets for distribution;
+  it does not maintain another frontend source implementation.
 
-planx-plugin-{connector}/
-├── cmd/plugin/main.go          # single entry point; declares all components via sdk.Serve
-├── internal/{source,processor,sink}/
-├── go.mod
-├── AGENTS.md
-├── README.md
-└── repo.lock
+## Completed local retirement, 2026-09-09
 
-A connector may implement any subset of {source, sink, processor}.
-Repo names use connector identity, never SPI type.
+The following local repositories were removed after replacement and asset/test
+review: planx-admin, planx-plugin-csv, planx-plugin-postgres,
+planx-plugin-processors and planx-plugin-sqlserver.
 
-No additional repositories or layout changes are allowed.
+Their complete Git histories were preserved and verified in the private baseline
+backup before removal. The source of the retirement and migration evidence is
+planx-engine/docs/legacy-official-assets-review.md. Remote repositories were not
+archived, deleted, pushed or released by this task.
+
+Do not recreate these repositories as build prerequisites or dual official
+implementations. Do not delete the nine retained repositories merely because
+they are separate repositories.
+
+## Further changes
+
+Keep required code, tests, fixtures, licenses, original decisions and evidence.
+Review obsolete assets before deletion; preserve unrelated user changes.
+Additional repositories, remote administration, destructive data operations and
+unapproved infrastructure require owner authorization. Ordinary implementation
+within ADR-017 does not require a new repository or a duplicate specification.
