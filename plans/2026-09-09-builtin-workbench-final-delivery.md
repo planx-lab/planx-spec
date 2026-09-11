@@ -5,10 +5,15 @@
 > state, not a second current target; see
 > [ADR-017](../adr/017-builtin-typed-data-integration.md#2026-09-09-owner-correction-oracle-acceptance-target).
 
+> Current openGauss update, 2026-09-12: the openGauss 6.0.5 Linux x86_64
+> Sink subset is VERIFIED through real Connection/Catalog/API/DAG insert,
+> update, exact-type, batch-rollback and lock-wait cancellation gates. The
+> ARM64 LinuxKit BLOCKED statements below are dated evidence, not current status.
+
 ## 1. Result and authority
 
 The currently available local implementation and acceptance work is delivered.
-The original implementation brief is **not fully accepted**: three named real
+The original implementation brief is **not fully accepted**: two named real
 environment/compatibility workstreams remain blocked. Oracle also has unresolved
 required-field/type work; supplying a server alone does not finish that work.
 No percentage or fixed remaining duration can be justified without those
@@ -31,7 +36,7 @@ architecture or a replacement specification. The complete scope remains in the
 | Real PostgreSQL credential rotation | VERIFIED for the documented explicit-operation policy | Fresh old login rejected, new login accepted, stable namespace, resource-version fencing, explicit Lookup reopen and zero final sessions |
 | Current Engine image and Compose launch | VERIFIED for local delivery | New image built and actually started through isolated root Compose; actual packaged CSV/CEL/Filter preview passes |
 | Oracle 10g view and required types | BLOCKED / partly UNVERIFIED | Actual approved view, version and fields absent; LOB and conditional NUMBER/LONG/LTZ work cannot be waived |
-| openGauss real target | BLOCKED / UNVERIFIED | Local ARM64 server fails before test DB setup on the LinuxKit NUMA/MOT boundary |
+| openGauss 6.0.5 real Sink | VERIFIED for the requested Linux x86_64 subset | Real insert/update, representative exact values, batch rollback and lock-wait cancellation passed through Connection/Catalog/API/DAG; Source, Upsert and other versions are not claimed |
 | Actual SOAP service delivery | BLOCKED / UNVERIFIED | Recorded endpoint rejection; local protocol fixtures are not vendor compatibility evidence |
 
 ## 2. What changed and why
@@ -251,7 +256,6 @@ the isolated image UI has its own separate data store and synthetic CSV fixture.
 | Remaining workstream | Required evidence / implementation condition | Why it cannot be completed locally now |
 | --- | --- | --- |
 | Oracle 10g actual view -> typed -> PostgreSQL | Approved actual minor version, view columns, character sets, permissions, exact NUMBER/time/NULL/RAW/required LOB readback. Resolve required LOB and any LONG/LTZ/unbounded NUMBER fields without loss. Current pinned-driver tiny positive NUMBER failures are fail-closed, not repaired compatibility; 10.1 is unsupported. | No approved real view contract/server. Real required types may still require implementation or an explicitly validated conversion; neither removing those columns nor testing a newer Oracle is a pass. |
-| openGauss real target | Actual authentication, metadata/binding, exact types, Insert/Update, transaction/cancellation and full Catalog/API path | Existing official ARM64 6.0.5 instance fails before test DB/user creation on LinuxKit without required NUMA support. No privileged/kernel workaround or PostgreSQL substitution was used. |
 | Actual SOAP service -> typed -> PostgreSQL | Approved callable test endpoint, operation/action/authentication and response paths/types, then real execution and complete target reconciliation | Recorded native diagnostic returned HTTP 403 Access Denied. No further retry, identity switch or bypass. Local SOAP wire fixtures do not prove the inaccessible service's contract. |
 
 See audit sections 5, 6 and 9 for the precise conditional work. Unknown required

@@ -43,7 +43,9 @@ duplicate official implementations. Repository consolidation is not a prerequisi
 - VERIFIED narrow real exploration: PostgreSQL 18.6 projection-view Preview;
   SQL Server and MySQL 8.4.8 ordinary-table and restricted projection-view
   discovery/Preview, including exact Decimal, Int64 and NULL/empty distinctions.
-  Oracle 11.2.0.4.0 and openGauss real compatibility remain unverified.
+  Oracle 11.2.0.4.0 remains unverified. The openGauss 6.0.5 Linux x86_64 Sink
+  subset is verified through the real Catalog/API/DAG path for insert, update,
+  exact representative types, batch rollback and lock-wait cancellation.
 - VERIFIED scoped local gates include vault authentication and atomic credential
   persistence, immutable resource bindings, selected API -race tests, runtime
   and external SDK/template/regression packages. The vault constructor now
@@ -58,8 +60,8 @@ duplicate official implementations. Repository consolidation is not a prerequisi
   envelope, credential initialization, cleanup classification and Designer
   workflow covered by the final 44-file/467-test suite, zero-error lint and
   production build. This is not a global compatibility claim: real Oracle
-  11.2.0.4, openGauss on a compatible fixture host, vendor public-service
-  compatibility and the complete Docker image remain BLOCKED or UNVERIFIED.
+  11.2.0.4 and vendor public-service compatibility remain BLOCKED or UNVERIFIED.
+  The verified openGauss slice does not certify other server versions or modes.
 - The [implementation evidence](../planx-engine/docs/managed-integration-implementation-20260910.md)
   records commands, exact scope, retained failures and remaining migration,
   distribution, non-SQL recovery and full connector gates. Earlier evidence is
@@ -427,7 +429,7 @@ No implicit DDL, truncate, target clearing or retry.
 | sqlserver | Table/view or query | insert, update | Local tables and restricted projection views; real 17.0.4065.4 slice verified |
 | mysql | Table/view or query | insert, update | Local tables and restricted projection views; real 8.4.8 slice verified |
 | oracle | Table/view or query, restricted types | Not implemented | Hook wired for restricted local objects; real 11.2.0.4.0 gate BLOCKED |
-| opengauss | Not implemented | insert, update | Not applicable |
+| opengauss | Not implemented | insert, update; real 6.0.5 Linux x86_64 Catalog/API/DAG, representative exact types, batch rollback and cancellation verified | Not applicable |
 
 This is current scope, not certification of all database versions. PostgreSQL
 wire similarity or a database's native upsert does not establish Planx support.
@@ -470,7 +472,7 @@ Retain the complete brief matrix: SQL Server -> Typed Records -> precise CEL ->
 PostgreSQL dimension Lookup -> Validate/Filter -> PostgreSQL -> source confirmation;
 also PostgreSQL/MySQL sources, SOAP/XML, HTTP JSON, RabbitMQ, CSV and the requested
 PostgreSQL/SQL Server/MySQL/openGauss/HTTP/RabbitMQ/CSV targets and genuine external
-regressions. Oracle and other unavailable real environments remain BLOCKED or
+regressions. Oracle and unavailable vendor environments remain BLOCKED or
 UNVERIFIED; another database cannot pass their gates.
 
 ## 11. Dependency order and acceptance

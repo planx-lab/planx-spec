@@ -7,6 +7,11 @@
 > [ADR-017](../adr/017-builtin-typed-data-integration.md#2026-09-09-owner-correction-oracle-acceptance-target)
 > 为准。
 
+> 当前 openGauss 更新（2026-09-12）：openGauss 6.0.5 Linux x86_64 Sink
+> 子集已通过真实 Connection/Catalog/API/DAG 的 Insert、Update、代表类型、
+> 批次回滚和锁等待取消验收。下文把它列为 BLOCKED 的文字是本审计当日
+> ARM64 LinuxKit 事实，不再是当前状态；当前证据以验收矩阵为准。
+
 **结论：已交付有真实数据、故障和外部扩展证据的本地 alpha；原始批准任务书尚未全部完成。剩余工作同时包含人工操作闭环、部分来源/目标的产品路径验收、Oracle 类型处置和环境依赖，以及最新代码的交付收尾。不能把它概括为“只差三个环境”或“原任务全部完成”。** 不提供没有工作量依据的百分比、工时或完成日期。
 
 本审计只新增本文。未执行 Git、push、测试、构建、数据库查询、HTTP 请求、服务启动/停止或生产操作，未修改其他 canonical 文件及镜像。主实施方负责 processed preview、正式 UI、真实环境门和最终组装；本文不接手这些实现。下述 VERIFIED 均引用已保留的执行证据，不表示审计方重新运行过。
@@ -110,7 +115,7 @@ C 的 `parseConfig` 与 `configSchema` 一致：默认 Insert；Update/Upsert �
 | PostgreSQL 18.6 | IMPLEMENTED/VERIFIED | IMPLEMENTED/VERIFIED | IMPLEMENTED/VERIFIED，明确冲突键 | 原生及多条组装路径、exact readback、事务/重复/恢复证据已存在；不得宣称每一种 Source×mode 的笛卡尔积都已测过 |
 | SQL Server 2025 / 17.0.4065.4 | IMPLEMENTED，原生组件 VERIFIED | IMPLEMENTED，原生组件 VERIFIED | 未实现，显式拒绝 | **Catalog/API 作为目标的 Insert、Update 具名执行及最终 mode/type 表仍未由 M 的 final-local 更新关闭** |
 | MySQL 8.4.8 | IMPLEMENTED，原生组件 VERIFIED | IMPLEMENTED，原生组件 VERIFIED | 未实现，显式拒绝 | **Catalog/API 作为目标的 Insert、Update 具名执行仍 UNVERIFIED**；InnoDB、presence/default/generated、事务回滚和 PG 双向原生对账不等于该产品路径 |
-| openGauss | IMPLEMENTED，真实环境 UNVERIFIED | IMPLEMENTED，真实环境 UNVERIFIED | 未实现，显式拒绝 | **BLOCKED**：实际登录/认证、目录类型、驱动绑定、Insert/Update/事务/取消与 API 路径均未获真实 server 证据 |
+| openGauss 6.0.5 Linux x86_64 | IMPLEMENTED/VERIFIED | IMPLEMENTED/VERIFIED | 未实现，显式拒绝 | 真实登录、目录类型、原生驱动绑定、Insert/Update、精确读回、批次事务回滚、锁等待取消及 Connection/Catalog/API/DAG 路径均有保留证据；不外推其他版本或 Source |
 
 代码定位依据还包括 [MySQL 集成测试](../../planx-engine/internal/builtin/sql/mysql_integration_test.go)、[presence/默认值/计算列测试](../../planx-engine/internal/builtin/sql/presence_integration_test.go)、[原生驱动策略测试](../../planx-engine/internal/builtin/sql/native_drivers_test.go)。它们的原生工厂调用不应被改写成 browser/API 产品运行。对 [API 操作测试](../../planx-engine/internal/api/builtin_operations_test.go) 的检查也表明：connection/compatibility hook 的成功不是 Sink.Write 模式执行。
 
@@ -213,10 +218,11 @@ P 的最后有效镜像是 `planx-engine-delivery:final-lfk13o-v2`，ID `sha256:
 | 阻塞 | 精确前提 | 本轮仍可做什么 | 不允许的替代 |
 | --- | --- | --- | --- |
 | Oracle 10g 实际视图 | 批准的真实数据库；实际 10.1/10.2 小版本、视图/字符集/权限/必需字段。10.1 另有现驱动不支持的问题 | 完成已知子集/失败保护/验收配置准备；明确 LOB/LONG/NUMBER/LTZ 的处置和条件实现，不冒充实测 | 用新版本代替 10g；只接通即宣布兼容；未知镜像或医院生产数据 |
-| openGauss 6.0.5 | 当前 LinuxKit `CONFIG_NUMA` 未启用，MOT 在建立测试用户/库之前失败；需要已有批准的可用环境，或另行允许的真实 Linux/VM 前提 | 保留 v1.0.8 native connector 的模式/类型声明及离线策略测试，准备真实 Insert/Update/type/API 验收 | privileged、unconfined、内核/库伪造或无限启动试验；用 PG 结果冒充 openGauss |
 | 实际 SOAP 服务 | W3Schools 的唯一补充诊断已返回 403；需批准且可调用的测试端点/访问条件及对应业务契约 | 处理本地类型/请求/目标配置和安全预览的不支持说明，保留真实失败 | 重试原 endpoint、轮换身份/站点或绕过控制；用 local fixture 取代真实兼容性 |
 
-三项环境条件只阻塞其依赖验收，不阻止 UI、SQL Server/MySQL、许可和包装收尾。它们也不自动解释 Oracle/实际 SOAP 必需格式的未实现能力。
+两项当前环境条件只阻塞其依赖验收，不阻止其他收尾。原 openGauss
+ARM64 条件已由获批 x86_64 主机上的真实子集验收关闭，但不转化为 ARM64
+兼容声明。它们也不自动解释 Oracle/实际 SOAP 必需格式的未实现能力。
 
 ## 10. 范围外与有限声明
 
@@ -239,13 +245,13 @@ P 的最后有效镜像是 `planx-engine-delivery:final-lfk13o-v2`，ID `sha256:
 - [ ] 将本轮 processed preview 的实际结果、Schema、过滤/错误、资源与无写入/ACK/checkpoint 边界接入正式 UI，附具名测试/真实操作证据。
 - [ ] 完成来源 Schema、Lookup/质量、处理后→目标字段/类型/模式检查和新工作台真实配置→运行→逐目标对账；诚实区分草稿与执行、样本与运行、UNKNOWN 与不兼容。
 - [ ] 为 MySQL Source→PG 及 SQL Server/MySQL target Insert/Update 补 Catalog/API/统一 Runtime 的实际执行与 readback；复用现有原生证据但不改称其来源。
-- [ ] 将 Oracle 的真实环境需求和 LOB/LONG/NUMBER/LTZ/10.1 条件实现分开列出；有实际视图契约前不把未知项划出范围。openGauss 和真实 SOAP 保持具名 BLOCKED。
+- [x] openGauss 6.0.5 Linux x86_64 Sink 子集完成真实 Insert/Update/type/API、批次回滚和取消验收；Oracle 的真实环境与类型需求及真实 SOAP 仍保持具名 BLOCKED。
 - [ ] 对本轮新增/修改路径执行适当最终组合门，并索引 §20 全部类别已有的正例、负例和限制；实际凭据轮换等没有相应证据的项目继续 UNVERIFIED，不靠全包 PASS 推断。
 - [ ] 固定最新生产输入，刷新 standalone/embedded UI/image，完成相应隔离 smoke、所声明 Compose 入口及必要 notices 对应关系；记录新 artifact 身份。
 - [ ] 最终报告覆盖 B §21 十项交付内容，分开已验证子集、真实实现残项、环境阻塞和范围外；现有 canonical/mirror 仅由主实施方使用同步脚本收尾。
 - [ ] 不再要求普通安全工作另获“继续”批准；不增加原公共 SOAP allowance，不操作生产，不做未授权远端发布/退役，不清除保留证据。
 
-本轮能诚实收尾的是：**把可用环境内的产品操作、产品运行矩阵及最新 artifact 做实，并明确留下仍需真实环境或指定类型实现的原任务条目。** 如果最后仍没有 Oracle/openGauss/实际 SOAP 的必要证据，最终表述应为“本轮可安全完成项已完成，原完整任务仍有这些具名阻塞/缺口”，不能写“全部任务完成，只差上线”。
+本轮能诚实收尾的是：**把可用环境内的产品操作、产品运行矩阵及最新 artifact 做实，并明确留下仍需真实环境或指定类型实现的原任务条目。** 当前仍没有 Oracle/实际 SOAP 的必要证据，最终表述应为“本轮可安全完成项已完成，原完整任务仍有这些具名阻塞/缺口”，不能写“全部任务完成，只差上线”。
 
 ## 12. Final local closeout after this audit
 
@@ -264,8 +270,9 @@ image build, notices and actual isolated Compose launch; and real PostgreSQL
 credential rotation, resource-version fencing, explicit Lookup reopen and final
 connection cleanup. Production code was unchanged by the final rotation test.
 
-Still open: sections 5/6/9's actual Oracle10g view and required-type disposition,
-real openGauss target, and approved callable SOAP endpoint/response contract.
+Still open: sections 5/6/9's actual Oracle view and required-type disposition,
+and an approved callable SOAP endpoint/response contract. The openGauss 6.0.5
+Linux x86_64 Sink subset was closed by the later 2026-09-12 real gate.
 LOB is a real implementation gap; required LONG/LTZ/NUMBER values cannot be
 excluded before the actual view contract is known. These remain BLOCKED or
 UNVERIFIED, not OUT OF SCOPE. All broader limited claims in section10 remain.

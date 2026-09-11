@@ -1,8 +1,10 @@
 # Builtin integration: alpha delivery index
 
 Status: locally runnable alpha delivered for the verified subset. The complete
-brief is NOT finished: Oracle/openGauss real-environment gates and external SOAP
-compatibility remain blocked. Other unverified bounds remain explicit below.
+brief is NOT finished: Oracle real-environment/type gates and external SOAP
+compatibility remain blocked. The openGauss 6.0.5 Linux x86_64 Sink subset was
+subsequently VERIFIED on 2026-09-12; older openGauss BLOCKED entries below are
+dated ARM64 LinuxKit evidence. Other unverified bounds remain explicit below.
 
 ## 2026-09-09 local delivery checkpoint
 
@@ -90,7 +92,7 @@ The actual Catalog contains ten groups and 22 components, currently reporting
 | http | json-source, soap-source, sink |
 | lookup | enrich |
 | mysql | source, sink |
-| opengauss | sink, unverified environment |
+| opengauss | sink; 6.0.5 Linux x86_64 verified subset |
 | oracle | source, unverified Oracle 10.2+ subset |
 | postgres | source, sink |
 | processors | mapping, validate, filter, mask, template, passthrough |
@@ -239,11 +241,13 @@ checkpoint or a broker durability guarantee.
 
 ## 10. Remaining boundaries
 
-- Oracle actual 10g-view compatibility remains BLOCKED. The selected driver's
+- Oracle actual 11.2.0.4-view compatibility remains BLOCKED. The selected driver's
   legal small-NUMBER loss boundary is guarded, not hidden; LOB/LONG and other
   unsupported Oracle types are not presented as complete.
-- openGauss actual compatibility remains BLOCKED on the current Docker LinuxKit
-  kernel/image's NUMA/MOT failure. See `planx-engine/docs/opengauss-environment.md`.
+- The openGauss ARM64 Docker LinuxKit NUMA/MOT failure remains historical
+  environment evidence. The current 6.0.5 Linux x86_64 Sink subset is VERIFIED;
+  Source, Upsert, other versions and ARM64 compatibility are not inferred. See
+  `planx-engine/docs/opengauss-environment.md`.
 - Local HTTP/SOAP wire fixtures do not establish a hospital/vendor endpoint's
   compatibility. Any independent public-service gate has its own evidence and
   does not broaden that claim.
@@ -279,8 +283,10 @@ It actually runs under isolated root Compose at http://127.0.0.1:55011/ and pass
 a real packaged CSV/CEL processed preview, nonroot/read-only/data-volume and
 notice/asset checks. This image store is separate from the native reference UI.
 
-The original brief is still not fully accepted: actual Oracle10g view/type work,
-openGauss and actual SOAP compatibility remain blocked. Oracle's required LOB
-and conditional NUMBER/LONG/LTZ/10.1 issues are not just missing test access.
+The original brief is still not fully accepted: actual Oracle 11.2.0.4 view/type
+work and actual SOAP compatibility remain blocked. The openGauss 6.0.5 Linux
+x86_64 Sink subset is verified without broadening to Source, Upsert or other
+versions. Oracle's required LOB and conditional NUMBER/LONG/LTZ issues are not
+just missing test access.
 No new Git-clean, production-readiness, release or remote-retirement claim is
 made. The original brief and accepted design remain in the canonical project.

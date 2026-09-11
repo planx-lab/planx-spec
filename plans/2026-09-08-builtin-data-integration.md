@@ -8,6 +8,13 @@
 > 11.2.0.4.0. References to 10g below are dated execution history, not a second
 > current target; see [ADR-017](../adr/017-builtin-typed-data-integration.md#2026-09-09-owner-correction-oracle-acceptance-target).
 
+> Current openGauss update, 2026-09-12: the requested openGauss 6.0.5 Sink
+> subset is VERIFIED on an approved Linux x86_64 host for insert, update,
+> representative exact types, batch rollback and real lock-wait cancellation
+> through the Catalog/API/DAG path. Older BLOCKED lines preserve the dated
+> ARM64 LinuxKit result and are not the current status. See the
+> [acceptance matrix](2026-09-08-builtin-acceptance-matrix.md).
+
 ## M0 baseline, 2026-09-08
 
 Workspace `/Users/mw/workspace/repo/github.com/planx-lab` maps a GitHub organization, not one repository. No fetch/reset/stash/commit/push was performed for this implementation. Existing unstaged/index patches and untracked files were independently backed up under `/tmp/planx-builtin-baseline-20260908.ygh6wd` with private permissions; the working trees remain in place.
@@ -83,7 +90,7 @@ Read-only audits covered repo-specific AGENTS/repo.lock/README/module entries an
 | CSV/file -> database | UNVERIFIED | multiline/escaping/null/encoding/schema/bounds |
 | PG and MySQL sources | UNVERIFIED | real driver/type/read/EOF/cancel evidence |
 | PG, SQL Server, MySQL sinks | UNVERIFIED | per-dialect insert/update/upsert, presence, transaction uncertainty |
-| openGauss sink | BLOCKED environment | independent authentication/type/write compatibility |
+| openGauss sink | VERIFIED 6.0.5 Linux x86_64 subset | independent authentication/type/write compatibility, insert/update, rollback and cancellation through Catalog/API/DAG |
 | RabbitMQ sink | UNVERIFIED | real routing returns and publisher confirms |
 | HTTP sink | UNVERIFIED | explicit success/side-effect/unknown-result policy |
 | CSV/file sink | UNVERIFIED | streaming, path policy, overwrite/append/atomic partial output |
@@ -182,7 +189,7 @@ This update records observed results, not completion of the full brief.
 - Recovery boundary: both Lookup modes were tested after target commit and source-checkpoint failure, followed by a real dimension mutation and a new execution. The supported policy reloads the CURRENT dimension: replayed upserts changed the first two rows from dimension version 1 to 2. Source cursor, TTL, a snapshot label, and connection revision do not retain historical dimension contents. Fixed historical joins across executions remain unsupported; do not report them as verified. Targets `reference.lookup_recovery_221e1e21f423_target` and `reference.lookup_recovery_a32e5da980c4_target`, their first-commit copies, and checkpoint databases remain available.
 - Environment incident: SQL Server's isolated container exited 137 with `OOMKilled=true`. It was restarted in place with a 4 GiB container limit instead of 3 GiB, preserving the original database. An actual SQL query confirmed version 17.0.4065.4 and the original 8 source rows before the successful reruns above. This is not a connector compatibility failure and no database was reseeded.
 - UNVERIFIED: real PostgreSQL COMMIT-response loss and actual OS-process crash gates are being executed separately from callback-failure tests. A callback failure alone is not evidence of process-crash recovery.
-- BLOCKED environment, still under diagnosis: both non-privileged openGauss 6.0.5 ARM64 startup attempts exited 1 before test user/database creation; the second attempt used reduced buffers and only `SYS_NICE`. Neither was OOM-killed. No openGauss delivery pass is claimed. Oracle 10g still has no approved reachable test environment.
+- Historical environment checkpoint: both non-privileged openGauss 6.0.5 ARM64 startup attempts exited 1 before test user/database creation; the second attempt used reduced buffers and only `SYS_NICE`. Neither was OOM-killed, and no openGauss delivery pass existed at this checkpoint. The 2026-09-12 x86_64 Sink gate at the top supersedes this as current openGauss status. Oracle still has no approved reachable acceptance environment.
 - IMPLEMENTED / awaiting manual verification: the updated Engine backend was built successfully and started on local port 18080 using the same isolated SQLite database. Designer on 18081 retains the existing draft. No reference connection resource was recreated during the restart.
 
 ## M7 real crash gates and reviewed artifacts, 2026-09-09
@@ -227,7 +234,8 @@ implemented. LOB/LONG, unbounded NUMBER, ambiguous query scale metadata, LTZ and
 other explicitly rejected cases remain unimplemented/unverified. Real Oracle
 10g delivery remains BLOCKED by the missing approved environment and must also
 resolve relevant driver/type limitations. No Oracle sink or openGauss Source is
-added. openGauss Sink remains unverified against a real server.
+added. At this 2026-09-09 checkpoint, openGauss Sink remained unverified against
+a real server; the 2026-09-12 x86_64 gate at the top supersedes that status.
 
 ## 2026-09-09 integration continuation
 
@@ -237,7 +245,7 @@ Actual parent commands included the targeted Catalog race test (2.607s, exit 0),
 
 The original execution's read-only SQL evidence was actually executed and saved, not merely authored. The independent mirrored-fixture comparison returned 8 source / 1 filtered / 7 expected / 7 actual / 0 missing / 0 unexpected across all ten target columns, preserving numeric, temporal, NULL, empty string and Unicode distinctions. The source mirror had been reconciled with SQL Server during fixture setup; this additional query does not substitute for a new SQL Server source read.
 
-Still active: safe typed source preview, actual external SDK mixed-DAG regression, snapshot container smoke/frontend notices, final all-package gates and reviewed old-asset cleanup. Mac lock affects only new native UI operations. Oracle real 10g compatibility and the current openGauss environment remain blocked as described in their evidence. No whole-task completion claim is made.
+At this 2026-09-09 checkpoint, safe typed source preview, actual external SDK mixed-DAG regression, snapshot container smoke/frontend notices, final all-package gates and reviewed old-asset cleanup were still active. Mac lock affected only new native UI operations. Oracle compatibility and the then-current openGauss ARM64 environment were blocked as described in their evidence; the later x86_64 Sink gate supersedes only the openGauss current status. No whole-task completion claim is made.
 
 ## 2026-09-09 final local delivery checkpoint
 
