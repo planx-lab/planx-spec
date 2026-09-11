@@ -1,11 +1,23 @@
 # ADR-009: Component Model & PipelineSpec Reference
 
-**Status:** ACCEPTED
+**Status:** ACCEPTED; selected clauses clarified/amended by ADR-017 (2026-09-09)
 **Date:** 2026-06-27
 **Deciders:** Runtime Protocol Architect
 **Touches frozen model:** YES — PipelineSpec `NodeSpec`
 
 ---
+
+## Current scope under ADR-017
+
+The two-field component identity model is preserved. The historical assertion
+that changing component_id from source to read needs only a descriptor change
+is not a compatibility guarantee: the Resolver matches exact IDs. Display-label
+renaming is distinct; changing an identity requires explicit reference migration.
+No automatic aliases or second component implementation are introduced.
+
+See [ADR-017](017-builtin-typed-data-integration.md) and the current
+[database integration design](../db-connectors-design.md). The original decision
+below is retained as historical context, not a conflicting implementation recipe.
 
 ## Context
 

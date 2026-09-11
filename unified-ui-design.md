@@ -1,195 +1,184 @@
-# Unified UI Design — Single-Binary Embedded Frontend
+# Unified UI and Embedded Distribution
 
-**Status:** DRAFT (pending approval)
-**Date:** 2026-07-31
-**Affects:** `planx-engine`, `planx-designer`, `planx-admin`, `planx-spec`
-**Authority:** This is a cross-repo design doc; behavioral specs in `planx-spec.md` / `dag-*.md` take precedence on conflict.
+Status: current accepted contract, 2026-09-09.
+Authority: [ADR-017](adr/017-builtin-typed-data-integration.md) and the
+[approved workbench direction](plans/2026-09-09-operation-workflow-redesign.md).
+Actual verification belongs in the
+[acceptance matrix](plans/2026-09-08-builtin-acceptance-matrix.md).
 
----
+## 1. Product ownership
 
-## 1. Problem
+Planx has one maintained frontend in planx-designer for building integrations and
+observing execution. Engine embeds its built assets for local distribution.
+The old Admin app and placeholder frontend are not parallel products.
 
-Planx 4.0 ships its user-facing surface across **three overlapping frontends**, with no coherent single entry point:
+This replaces the earlier three-frontend problem statement, dark-first/top-tab
+proposal and completed migration checklist. It does not reopen framework,
+runtime, expression-language or repository choices.
 
-| Repo | Role | Port | Notes |
-|---|---|---|---|
-| `planx-engine` | Go API server + embedded `dashboard.html` (43 KB stub) | 8080 | Only process that self-serves any UI |
-| `planx-designer` | React/Vite DAG pipeline builder; already includes admin views (Dashboard/Executions/Pipelines/Plugins) | 5173 | Proxies `/api` → engine root |
-| `planx-admin` | Read-only monitoring panel (same views as Designer's admin tabs) | (its own) | 100% redundant with Designer today |
+## 2. Constraints
 
-A user must know two URLs and launch two processes. There is no path to a single distributable artifact. Additionally, the `apiVersion` value is hardcoded as `planx.io/v4` across ~48 sites in 4 repos — a domain the project does not own, and not forward-compatible to `v5`.
+- One Catalog, Resolver and DAG Runtime for builtin and genuine external work.
+- Public Typed Records and backend CEL semantics; no browser reimplementation.
+- One frontend source implementation; embedding is a distribution concern.
+- Preserve tenant isolation, exact data, cancellation and safe diagnostics.
+- No new Planx login/RBAC, marketplace, automatic retry, scheduler or production access.
+- A simpler navigation sequence does not reduce the approved connector matrix
+  or change the static DAG contract.
 
-## 2. Goals & Constraints
+## 3. Distribution and routing
 
-- **Short-term:** One `planx-engine` binary that serves the full UI at `http://localhost:8080`. No second process, no second URL. UI **embedded into the single binary** for distribution.
-- **Long-term:** Multi-tenant SaaS. The UI/API must remain independently deployable (served from a CDN/gateway) with **no frontend code change**. Embedding is an adapter, not an architecture.
-- **Scope guardrails:** No auth/RBAC/billing (AGENTS.md defers these to the SaaS gateway layer). No cross-version migration logic. No validator relaxation.
+### 3.1 Embedded frontend
 
-## 3. Design Decisions
+Designer produces static assets for the Engine build. Engine serves those
+assets rather than importing frontend runtime logic. Development may use Vite;
+packaged distribution does not require a second frontend process.
 
-### 3.1 Topology — Engine embeds Designer's build (Option A)
+Keeping Go and frontend source in independent repositories does not require two
+products or two user entry points. Repository consolidation is not a prerequisite
+for the database workflow and is not authorized by this documentation cleanup.
 
-The Designer builds to static assets (`dist/`), embedded into the `planx-engine` binary via `go:embed` and served by the engine. One process, one URL. The same `dist/` can be served by a CDN tomorrow unchanged — embedding is just "where the bytes come from at runtime."
+### 3.2 Routing
 
-```
-┌─────────────────────────────────────────┐
-│  planx-engine  (single binary, :8080)   │
-│  ┌───────────────────────────────────┐  │
-│  │  Go API   (/api/pipelines, …)     │  │
-│  │  embedded UI (Designer dist/)     │  │  ← http://localhost:8080 = full app
-│  └───────────────────────────────────┘  │
-└─────────────────────────────────────────┘
-```
+Engine HTTP operations use `/api/*`. The SPA owns application routes such as
+`/designer`, `/pipelines` and `/executions`. Unknown API paths must not return
+SPA HTML. Static asset handling and application deep links remain separate.
 
-**Why not a gateway fronting separate processes (Option B):** that is the *future* SaaS topology but violates the short-term single-binary constraint and over-engineers self-hosted deployment today. Option A bridges both eras: embed now, decouple later, zero rework.
+Do not repeat the completed API-prefix migration, restore a proxy that strips
+the required prefix or reinstate a second Admin server.
 
-**Build wiring (no module coupling):** Engine and Designer are independent repos (must remain so per AGENTS.md). Engine sees only bytes.
+### 3.3 Pipeline version
 
-- **Dev:** a `make ui` target runs `npm run build` in `planx-designer` and copies `planx-designer/dist` → `planx-engine/internal/api/ui/dist`. `ui/dist` is gitignored in the engine repo (build artifact, not source).
-- **Release:** the `release.yml` pipeline performs the same build+copy step before building the binary, so released binaries bundle the matched UI.
+The canonical value is `apiVersion: planx/v4`. Use existing Go/TypeScript
+constants and the canonical pipeline contract. Do not restore the obsolete
+domain-qualified value or weaken validators to accept it. A future protocol
+version requires a real contract change, not merely changing a constant.
 
-### 3.2 Routing — API under `/api`, SPA owns root (Option B)
+### 3.4 Local Admin retirement
 
-**Verified collision:** the Designer's client routes (`/dashboard`, `/executions`, `/pipelines`, `/plugins`) clash with the Engine's API routes (`/pipelines`, `/plugins`, `/executions`). Today this is hidden because the Designer is a separate process proxying `/api` → engine root. Once they share one origin, `/pipelines` is ambiguous and MUST be resolved.
+Admin capabilities are maintained in Designer. The old planx-admin local
+repository was removed after reviewed replacement and history preservation.
+[Repository disposition](planx-repo-layout.lock) and the
+[asset review](../planx-engine/docs/legacy-official-assets-review.md) own the
+evidence. Remote archive/delete remains a separately authorized operation.
 
-**Decision:** namespace the API under `/api`. The SPA owns the root and client routes; the Engine's API moves to `/api/*`.
+## 4. Workbench
 
-- Root URL `http://localhost:8080/` *is* the app (best single-entry UX).
-- SPA deep-links (`/designer`, `/pipelines` the *view*) work naturally.
-- The `/api` prefix is the universal, boring convention — and it is **exactly what the Designer already expects** (it was built assuming `/api` proxies to the engine). The Designer changes **nothing**.
-- Forward-compatible to SaaS, where `/api` is the natural backend mount.
+### 4.1 Visual direction
 
-**Cost (bounded, mechanical):** the Engine's API path changes (`/pipelines` → `/api/pipelines`), touching the route table + tests + smoke examples.
+Preserve the accepted Logo, sage/cream palette, professional step navigation,
+adjustable configuration/data split and expandable wide data area. Do not
+reintroduce A/B/C variants, the old dark-first palette or an additional UI
+prototype as a maintained product.
 
-**Routing table (resolved shape):**
+### 4.2 Information architecture
 
-| Path | Served by | Notes |
-|---|---|---|
-| `/` | SPA `index.html` | Root = app |
-| `/designer`, `/dashboard`, `/executions`, `/pipelines`, `/plugins` | SPA (client router) | React Router owns these; returns `index.html` (SPA fallback) |
-| `/assets/*` | static JS/CSS | from embedded dist, long cache headers |
-| `/api/pipelines`, `/api/plugins`, `/api/executions`, `/api/healthz`, `/api/readyz`, `/api/metrics` | Engine API | API moved under `/api` |
-| `/api/plugins/validate`, `/api/plugins/discover-schema` | Engine API | sub-routes moved too |
+Build and Operate are related activities in one app. Keep pipeline, execution,
+catalog and tenant context accessible. The workbench guides a data task; users
+should not need to understand OS processes, SDK internals or component IDs.
 
-**Dispatch rule (the ambiguity fix):** `/api/*` requests ALWAYS go to the API (404 for unknown API routes, never SPA fallback). Everything else goes to the SPA, with deep links returning `index.html` (so refreshing `/pipelines` view works).
+The static DAG remains the actual execution structure. Navigation order is not
+permission to flatten branches or replace declared edges. Unsupported bounded
+preview paths must be explained without changing full execution semantics.
 
-### 3.3 `apiVersion` → `planx/v4` (full sweep)
+### 4.3 Operation logic
 
-**Principle:** the protocol version is `planx/v4` — domain-agnostic, forward-compatible to `planx/v5`. The project does not own `planx.io` or `planx.dev`, so neither is asserted. The current `planx.io/v4` is a bug; the fix is the value, not a relaxation of strictness.
+The target database journey is: choose or create a Connection, explore objects
+and fields, configure Source, add needed processors/Lookup, configure Sink,
+check and run.
 
-**Scope (verified — 4 repos, ~48 hits):**
+The current workbench already provides shared component forms, previews and
+execution linkage. Complete connection-first entry with one structured
+configuration form and user-managed credentials; adding a database or HTTP
+connection must not require redeployment or Engine restart. Interim DSN
+references are a one-time migration concern, not a second visible mode.
 
-| Repo | Hits | Key files |
-|---|---|---|
-| `planx-engine` | 33 | `validate_dag.go` (validator — pins value), `spec_test.go`, `resolver_test.go`, many fixtures |
-| `planx-spec` | 7 | `planx-spec.md` (authoritative rule), `dag-validation.md` (V-002 rule), `dag-spec.md`, `dag-designer.md` |
-| `planx-designer` | 8 | `types/pipeline.ts`, `lib/pipeline.ts`, `lib/validation.ts`, `lib/pipeline.test.ts` |
+Editing a form does not stop work. Applying changed runtime connection parameters
+first rejects stale expected revisions without stopping/cancelling anything, then
+shows affected saved references, active execution bindings and independent resource
+operations under the shared change barrier. Stop related executions, cancel/wait
+for related probes/previews, and confirm release before an atomic save. Failure or
+uncertain cleanup prevents it. Do not use whole-Engine shutdown or silently restart
+stopped/inactive tasks.
 
-**Design — constant, not magic string.** `"planx/v4"` is centralized so a future `v5` is a one-line change:
+Same-kind parameter updates follow this lifecycle. Connection kind/protocol changes
+use a new resource and explicit task rebinding/validation, not reinterpretation of
+old SQL or component IDs. Display-only labels and exact no-ops do not stop tasks.
+Successful semantic changes invalidate all affected evidence. Restart is explicit
+and subject to recovery eligibility, not rollback, checkpoint reset or proof that
+a replacement target received historical data. Execution details retain the
+non-secret configuration/resource binding actually used by that execution.
 
-- **Engine (Go):** a single exported `const APIVersion = "planx/v4"` in `internal/pipeline/spec/`, referenced by the validator and all fixtures.
-- **Designer (TS):** a single `export const API_VERSION = 'planx/v4'` in `src/types/pipeline.ts`, referenced everywhere (type default, `buildSpec`, `validate`).
-- **Spec:** `planx-spec.md` and `dag-validation.md` document the canonical value `planx/v4`; illustrative examples updated.
+Table and view exploration/preview must cover every supported SQL Source database,
+not only Oracle. Connection/discovery work and actual support limits are owned
+by [database integration](db-connectors-design.md) and
+[data exploration](discover-schema-design.md).
 
-**Out of scope:** cross-version migration logic; validator relaxation (still requires exactly `planx/v4`); rewriting historical plan docs (`docs/superpowers/plans/2026-06-24-*`) — those are immutable history.
+Saving a new or existing definition and starting execution must be distinct.
+Current POST /api/pipelines and PUT save definitions without starting execution;
+the explicit pipeline Run operation alone creates an execution.
+Persist bounded incomplete drafts without resource I/O, preserving their authored
+topology and showing validation separately. Starting requires full validation,
+a confirmed saved revision/resource binding and a stable run-request identity;
+a lost response must not turn a repeated intent into another execution.
 
-**Verification:** `grep -r "planx.io/v4"` returns zero non-history hits; `go test ./...`, Designer `npm test`, and spec checks pass; the smoke pipeline runs under `apiVersion: planx/v4`.
+Validate, test connection, read sample, process sample and check compatibility
+are distinct explicit operations. Show each action's scope; successful samples
+do not authorize writes or prove complete-source delivery. Current source and
+historical delivery evidence remain separate from these remaining requirements.
 
-### 3.4 Admin consolidation
+Mapping, CEL, Lookup, Validate and Filter are reusable nodes, not a mandatory
+fixed sequence for every pipeline. Lookup remains an auxiliary resource, not
+another main Source.
 
-`planx-admin` is **deprecated and folded into the Designer**. Rationale: the Designer already contains identical admin views, so `planx-admin` is 100% redundant; a single embedded binary is cleanest with exactly one frontend to build/embed/maintain.
+### 4.4 Behavioral details
 
-- **Keep** the Designer's existing `admin/` views (they ARE the operate surface).
-- **Archive** the `planx-admin` repo: deprecation notice in README pointing to the Designer as the unified UI. Do not delete (history preserved); just stop building/maintaining it.
-- **Role separation deferred:** "ops should not see the builder" is a legitimate SaaS-era need but is **future** scope — handled via routing/permissions in the SaaS gateway/auth layer (deferred by AGENTS.md), not by shipping two UIs now.
+- The right data area shows actual current-stage input/output, exact values,
+  NULL/presence, field metadata and scoped diagnostics.
+- Connection, configuration and relevant upstream changes invalidate affected
+  evidence; layout changes do not. Preserve drafts and reject late responses.
+- Driver/role and operation support control available actions. An arbitrary
+  table field or database name does not prove discovery/preview support.
+- Users configure credentials in the UI. Ship the safe encrypted backend
+  persistence and key lifecycle with the form, not as an indefinite deferral.
+  Configuration exports, diagnostics and read responses exclude secret values;
+  indicate whether a secret is set and provide explicit keep/replace/clear.
+  Credential inputs must not enter global draft/undo persistence. Local management
+  and any existing protected remote entry follow the trusted-boundary contract in
+  the database design; a tenant selector is not authentication.
+- Show failed, unsupported, stale and unknown states distinctly. Unsupported
+  actions explain their limits rather than returning invented success.
+- Keep keyboard/focus, responsive layout and reduced-motion behavior usable.
+  Preserve the accepted palette instead of requiring a new theme project.
+- Execution evidence distinguishes target commits, source confirmation,
+  checkpoints/recovery conditions and InFlight release. A retry-looking button
+  must not conceal uncertain delivery or imply rollback of prior commits.
 
-## 4. UI/UX Layer (information architecture)
+## 5. Acceptance
 
-Grounded in the `ui-ux-pro-max` data-driven design system: **Data-Dense Dashboard** style, dark-first (background `#0F172A`, accent run-green `#22C55E`, destructive `#EF4444`), Fira Code/Fira Sans typography. Matches the existing Designer's dark-first direction.
+Exercise the same user workflow with approved real database environments.
+Retain existing save/run, exact-number, temporal, processed-preview and delivery
+regressions. Oracle priority is 11.2.0.4.0; unavailable environments remain
+BLOCKED or UNVERIFIED, not certified by another database.
 
-### 4.1 Functional zoning — two intents, one app
+Useful chronological design and delivery evidence stays in its existing plans.
+Old audits describe their observed dates; they are not instructions to restore
+obsolete navigation, credentials, deployments or runtime behavior.
 
-| Zone | Intent | Cadence | Content |
-|---|---|---|---|
-| **Build** (Designer) | author/edit pipelines | low-frequency, focused, full-screen workspace | DAG canvas, palette, config editor, preview |
-| **Operate** (monitoring) | observe/debug what's running | high-frequency, glanceable, skimmable | dashboard, executions, pipelines list, plugin status |
 
-The current design treats these as 5 peer tabs, flattening Build (1 thing) and Operate (4 things) into equal weight. The redesign **separates the hierarchy**: Build is a primary workspace; Operate is a monitoring suite.
+## 6. Review-derived acceptance requirements
 
-### 4.2 Navigation — grouped sidebar (not top tabs), two levels
+Implement these requirements through the existing control plane and runtime,
+not a new frontend product. Exercise incomplete-draft save without execution,
+same-intent response recovery, stale edits with no stop side effects, two different
+run intents sharing a checkpoint, edits while old task versions or independent
+previews still use a connection, and failed/cancelled edits without hidden restart.
+Known partial commits, commit-before-ACK and unknown outcomes all require the
+explicit replay-eligibility gate; do not replace it with a generic retry action.
 
-```
-┌──────────────────────────────────────────────────────────┐
-│ ▣ Planx                                  tenant ▾  ●Ready│  top bar (48px)
-├────────┬─────────────────────────────────────────────────┤
-│ BUILD  │                                                 │
-│ ◷ Designer│            [full DAG canvas]                 │  primary workspace
-│        │                                                 │
-│ OPERATE│                                                 │
-│ ◫ Dashboard│                                             │
-│ ⚏ Executions                                             │
-│ ⎇ Pipelines                                              │
-│ ◈ Plugins                                                │
-└────────┴─────────────────────────────────────────────────┘
- sidebar (200px)                    main area (rest)
-```
+Every database view operation needs its own real metadata/read evidence. Maintain
+exact values, NULL/presence, keyboard/focus and responsive layout regressions.
+A closed design review is not a passed runtime, usability or connector test.
 
-- **Sidebar grouped** (nav-hierarchy): visually separates Build vs Operate — answers "which mode am I in?" at a glance.
-- **Default landing = Designer** (primary intent; preserves current behavior).
-- **Tenant selector in top bar** (global, not per-view) + a **live status indicator** (green=ready, amber=loading, red=not-ready) polled from `/readyz`. Replaces the current hidden tenant input.
-- **Mobile/small screens:** sidebar collapses to a hamburger menu (≤768px) per adaptive-navigation.
-
-### 4.3 Operation logic — key flows
-
-**Flow A — Build → Validate → Submit (primary):**
-```
-Designer → drag nodes from palette → connect edges → click node →
-  Config Panel (right drawer) → "Validate" (per-node check vs engine) →
-  "Preview" (YAML/JSON) → "Submit" → modal confirm →
-  engine launches → toast success + link to execution
-```
-- **Validation is live, per-node** (not only at submit). Invalid node shows a red badge; sidebar shows "N issues" counter.
-- **Submit shows progress** (submitting → success/error); success offers a **deep link to the execution** (bridges Build → Operate).
-
-**Flow B — Monitor execution (secondary):**
-```
-Executions list (sortable table) → filter by status →
-  click row → execution detail (node-status timeline + errors) →
-  breadcrumb back to list
-```
-- Status uses **icon + color** (⏳ pending, ▶ running, ✓ success green, ✗ failure red) — never color alone.
-- Dashboard uses a **streaming area chart** for throughput/execution rate with **pause/resume** (respects `prefers-reduced-motion`).
-
-### 4.4 Behavioral details (data-dense technical UI)
-
-- **Monospace for all numeric values** (IDs, counts, timestamps) — prevents layout shift as digits change.
-- **Dark-first**, full light-mode parity (palette above).
-- **Skeleton screens** (not spinners) for dense table loads.
-- **Destructive actions confirmed** (delete pipeline).
-- **Empty states guide action** ("No executions yet — submit a pipeline from Designer" + link).
-
-## 5. Phased rollout
-
-Each phase is independently verifiable; the engine stays green throughout.
-
-| # | Phase | Verify |
-|---|---|---|
-| 1 | `apiVersion` → `planx/v4` full sweep (engine + designer + spec), centralized as constant | grep clean; all tests pass; pipeline runs under `planx/v4` |
-| 2 | Engine API → `/api/*` prefix (route table + test migration) | `curl /api/pipelines` works; `curl /pipelines` returns SPA not API |
-| 3 | Designer confirms `/api` client works (already uses `/api`); drop Vite proxy as the *only* path (keep for `make dev`) | designer→embedded-engine calls succeed |
-| 4 | Embed adapter: `ui/dist` + `go:embed` + SPA handler (root + fallback + `/assets`); remove old `dashboard.html` | single binary serves UI; deep-link refresh works |
-| 5 | `make ui` + `make run` / `make dev` targets + release pipeline copy step | `make run` → one URL; `make dev` → hot reload |
-| 6 | Archive `planx-admin` (deprecation notice, stop building) | repo marked archived; README points to Designer |
-| 7 | UX layer: grouped sidebar, top-bar tenant+status, per-node validation, execution deep link | manual + component tests pass |
-
-## 6. Risks
-
-- **Phase 2** (`/api` migration) touches the engine route table + tests — mechanical but the broadest blast radius. Can be split into its own PR if desired.
-- **Embedding** couples UI version to binary version (fine for self-hosted; for SaaS, serve `dist` separately).
-- **`make dev` vs `make run` discipline** — contributors must know when to use which (dev = hot reload; run = embedded binary).
-
-## 7. Open items / assumptions (for review)
-
-- **Admin fold** (3.4): deprecating `planx-admin` into the Designer. Proceeding unless objected.
-- **`/api` migration** (3.2): engine API paths change. Acceptable as the forward-compatible choice.
-- **Design-doc location:** placed in `planx-spec/` (cross-repo authority) rather than any single repo's `docs/`.
+Independent exploration/preview capacity errors remain explicit, without an
+automatic retry queue or falsely successful empty data.

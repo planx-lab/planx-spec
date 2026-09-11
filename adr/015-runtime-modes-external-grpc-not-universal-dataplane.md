@@ -1,6 +1,8 @@
 # ADR-015: Runtime Modes — gRPC Default, Not Universal Data-Plane
 
-**Status:** ACCEPTED
+**Status:** SUPERSEDED by [ADR-017](017-builtin-typed-data-integration.md), 2026-09-08
+
+The original decision below is retained as history. Builtin deferral and dual-mode official implementations are no longer the current direction; ADR-017 authorizes builtin-only official integration now.
 **Date:** 2026-07-05
 **Deciders:** Runtime Protocol Architect
 **Touches frozen protocol:** YES — reserves RuntimeMode on ComponentDescriptor (future)

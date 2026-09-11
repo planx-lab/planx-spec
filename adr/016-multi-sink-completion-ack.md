@@ -1,6 +1,7 @@
 # ADR-016: Multi-Sink Fan-Out Completion, ACK, and InFlight Semantics
 
 **Status:** ACCEPTED
+**Amended:** [ADR-017](017-builtin-typed-data-integration.md), 2026-09-08, supersedes unconditional at-least-once, replay-stable BatchID and conflation of batch completion, source acknowledgment and InFlight release. Required-terminal-sink topology is retained. The original decision below is historical context for those amended provisions.
 **Date:** 2026-08-02
 **Deciders:** Execution-Chain Architect
 **Extends:** ADR-005 §4 (ACK), ADR-006 §5 (InFlight)

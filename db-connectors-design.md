@@ -1,765 +1,513 @@
-# DB Connectors Design — PostgreSQL + SQL Server
-
-**Status:** Draft for implementation
-**Date:** 2026-07-01
-**Source:** design Workflow wf_aa1cef64-967 (6 agents, 660k tokens)
-
----
-
-## 1. Overview & Scope
-
-Two new Connector repos, following the proven `planx-plugin-csv` multi-component pattern exactly:
-
-| Connector | Components | Driver |
-|-----------|-----------|--------|
-| `planx-plugin-postgres` | `postgres-source` + `postgres-sink` (one binary) | pgx/v5 |
-| `planx-plugin-sqlserver` | `sqlserver-source` + `sqlserver-sink` (one binary) | go-mssqldb |
-
-Each is a **single self-describing binary** registered via `sdk.Serve` with two `ComponentSpec`s (ADR-008/009). No `manifest.yaml`. The binary describes itself via Discover.
-
-**Out of scope (v1):** CDC/incremental watermarks, upsert/`ON CONFLICT`, transaction semantics beyond per-batch commit, SSL/TLS negotiation beyond a single `sslmode`/`encrypt` enum, schema migration. These are flagged in §11 as open questions for v2.
-
-**Testing posture:** Unit tests run **without a real DB** (TDD via a `db` seam interface + fake). Container e2e against real Postgres and SQL Server happens **later**, after the user finishes pulling the Apple-container images. The unit-test seam must be designed first so implementation can proceed immediately.
-
----
-
-## 2. Driver Decisions
-
-| Connector | Import path | Version | Rationale |
-|-----------|-------------|---------|-----------|
-| Postgres | `github.com/jackc/pgx/v5` (+ `pgxpool`) | **v5.10.0** | Latest stable; v5.9.0 fixed a memory-safety CVE; sub-packages (`pgconn`, `pgtype`, `pgxpool`) are all in the same module. `pgxpool` is concurrency-safe (a single `*pgx.Conn` is not). |
-| SQL Server | `github.com/microsoft/go-mssqldb` | **v1.10.0** | Official Microsoft driver; pure Go (no CGO); `database/sql`-compatible; registered under driver name `"sqlserver"` (the `"mssql"` alias is deprecated and has unfixed bugs). |
-
-Both are **normal versioned `require` lines** in `go.mod` (NOT `replace`). Pin known-good versions compatible with `go 1.25.3`.
-
-**Connection strategy differs by driver:**
-- Postgres uses the **pgx native API** (`pgxpool.Pool`) — gives access to `CopyFrom` (binary COPY protocol) for fast bulk insert and `rows.Values()` for heterogeneous column scan. Not `database/sql` + lib/pq.
-- SQL Server uses **`database/sql`** with `sql.Open("sqlserver", dsn)` — mssqldb is a database/sql driver; no native bulk API worth the complexity (see §5).
-
----
-
-## 3. THE Batch Payload Decision (the load-bearing choice)
-
-This is the single most important design choice and the one place the research disagreed. Every other decision flows from it.
-
-### Constraint recap (verified against the live codebase)
-
-The SDK batch codec is gob-through-interface:
-```go
-// planx-sdk-go/internal/batch/codec.go:34-44
-type batchWrapper struct { Batch any }
-func (c *gobCodec) Pack(b any) (PackedBatch, error) {
-    var buf bytes.Buffer
-    err := gob.NewEncoder(&buf).Encode(batchWrapper{Batch: b})
-    return buf.Bytes(), err
-}
-```
-Because `Batch` is `any`, **every concrete type that flows through it must be `gob.Register`-ed on BOTH the source process and the sink process** (they are separate OS processes with independent per-process gob registries). The SDK pre-registers only `map[string]string{}` (codec.go:9-10). `sdk.RegisterType` is a thin pass-through to `gob.Register`.
-
-A naive `[]map[string]any` from `rows.Scan`/`rows.Values()` **fails the gob round-trip** because `time.Time`, `[]any`, `map[string]any`, etc. are not registered. SQL Server's `DECIMAL`/`UNIQUEIDENTIFIER` arrive as `string`; pgx's `time.Time` is unregistered; `pgtype.Numeric` is an unregistered struct. This is the highest-impact footgun.
-
-### Rejected alternatives
-
-| Option | Verdict | Why |
-|--------|---------|-----|
-| `[]map[string]any` (naive scan) | Rejected | Requires registering `map[string]any` + every value type on both processes; fragile cross-connector coupling; `pgtype.Numeric` breaks it silently. |
-| `[]Row{ Values []any }` (typed struct, any leaves) | Rejected | Still has the leaf-registration problem; `[]any` must be registered plus every concrete element type. |
-| `[][]string` (CSV-style, all coerced to string) | Rejected for DB | Loses type fidelity — Sink cannot distinguish int from string-int, cannot format `time.Time` correctly, cannot pass binary as bytes. Fine for CSV; not for DB replication. |
-| `DBBatch` envelope in a shared SDK package | Rejected for v1 | Adds a new exported type to the SDK surface; cross-repo governance overhead. Defer to v2 (see §11). |
-
-### Chosen payload: per-connector `DBBatch` typed envelope (copy-pasted identically in each repo)
-
-Each connector repo defines **its own byte-identical copy** of the envelope below. gob matches by type name AND wire structure, so the two repos must keep field names, types, and order identical for cross-connector pipelines (e.g. `postgres-source → sqlserver-sink`) to work.
-
-```go
-// internal/dbbatch/dbbatch.go (one file, copied identically into both repos)
-
-package dbbatch
-
-// DBBatch is the gob-registered batch payload for DB row data. Carries the
-// column schema once at the top plus per-row type-tagged string slots.
-type DBBatch struct {
-    Columns []string // ordered column names (schema for every row in this batch)
-    Rows    []DBRow
-}
-
-// DBRow is one row. Types and Vals are parallel to DBBatch.Columns.
-type DBRow struct {
-    Types []byte   // per-column kind tag (see Kind* constants)
-    Vals  []string // per-column string-encoded value
-}
-
-// Kind tags. Stable across repos. Single byte, parallel to Columns.
-const (
-    KindInt    byte = 1 // int64        -> Vals: strconv.FormatInt(v, 10)
-    KindFloat  byte = 2 // float64      -> Vals: strconv.FormatFloat(v, 'f', -1, 64)
-    KindString byte = 3 // string       -> Vals: as-is
-    KindBool   byte = 4 // bool         -> Vals: strconv.FormatBool(v)
-    KindTime   byte = 5 // time.Time    -> Vals: t.Format(time.RFC3339Nano)
-    KindBytes  byte = 6 // []byte       -> Vals: base64.StdEncoding.EncodeToString(v)
-    KindNil    byte = 7 // SQL NULL     -> Vals: "" (value ignored on decode)
-)
-```
-
-### Registration (call in BOTH source and sink `init()`)
-
-```go
-// in internal/source/source.go and internal/sink/sink.go
-func init() {
-    sdk.RegisterType(dbbatch.DBBatch{})
-    sdk.RegisterType(dbbatch.DBRow{})
-}
-```
-
-Exactly **two `RegisterType` calls per binary**, identical on both ends. The top-level type is concrete (not `any`), so no per-element-type registration explosion.
-
-### Rationale
-
-1. **gob-safe** — top-level concrete struct; no `any` leaves in the wire payload.
-2. **Full type fidelity** — Sink reads the kind tag and issues a correctly-typed INSERT param (`int64`, `time.Time`, `[]byte`, etc.) rather than guessing from a string.
-3. **Symmetric across connectors** — `postgres-source` and `sqlserver-sink` produce/consume the identical `DBBatch` wire format, so heterogeneous pipelines work.
-4. **NULL survives cleanly** as `KindNil` with empty `Vals` (no gob nil-edge-case fragility, no `empty-string-vs-NULL` ambiguity that plagues `[][]string`).
-5. **Compact** — parallel string slices; payload ≈5KB/100rows×5cols (vs 11.5KB for `[]map[string]any`).
-6. **Matches codebase density** — the envelope + encode/decode helpers are ~80 lines per connector.
-
-**Precision note:** `float64` uses `strconv.FormatFloat(v, 'f', -1, 64)` (shortest round-trip) so no precision loss. SQL Server `DECIMAL`/`MONEY` arrive as `string` from the driver → encoded as `KindString`, round-trips with full precision. pgx `pgtype.Numeric` must be coerced to `string` at scan time (or registered with gob) — see §11 open question.
-
----
-
-## 4. Source Component Design
-
-Both connectors share the same Source shape; only driver calls and DSN construction differ.
-
-### ConfigSchema fields (Source)
-
-| Field | Type | Required | Default | Notes |
-|-------|------|----------|---------|-------|
-| `host` | STRING | yes | — | DB host |
-| `port` | INTEGER | no | 5432 (pg) / 1433 (mssql) | DB port |
-| `database` | STRING | yes | — | Database name |
-| `user` | STRING | yes | — | DB user |
-| `password` | SECRET | yes | — | DB password (masked, never logged) |
-| `query` | STRING | yes | — | Full SELECT query (e.g. `SELECT * FROM users`) |
-| `batchRows` | INTEGER | no | 1000 | Rows per batch |
-| `sslmode` / `encrypt` | ENUM | no | `disable` (pg) / `false` (mssql) | Connection security |
-
-**Query strategy (decisive recommendation): v1 uses a raw configurable `query` string, NOT `table+columns`.** Rationale: a raw query is simpler, more flexible (WHERE, JOIN, projection), matches how DBAs think, and avoids the schema-introspection machinery a `table+columns` mode would require. The user is responsible for writing a finite SELECT (no `FOR UPDATE`, no cursors). The Source executes it verbatim. **Flag for human confirmation** in §11 — a future `table+columns` mode is a clean v2 addition.
-
-### Init
-
-1. `json.Unmarshal(cfg, &s.cfg)` → validate required fields → apply defaults (`port`, `batchRows`, `sslmode`).
-2. Build driver DSN (see §7 for per-driver construction).
-3. Open connection (pgxpool for pg; `sql.Open` for mssql) → `Ping()` to validate connectivity → store handle.
-4. Issue the SELECT query → obtain `rows` cursor → store.
-5. Capture column names from `rows.FieldDescriptions()` (pg) / `rows.Columns()` (mssql) once.
-6. Any error closes the connection and returns `<connector> source: <what>: %w`.
-
-### ReadBatch — two-phase EOF (mandatory)
-
-Follows the csv canonical pattern exactly:
-
-```go
-func (s *Source) ReadBatch() (sdk.Batch, error) {
-    batch := make([]dbbatch.DBRow, 0, s.cfg.BatchRows)
-    for len(batch) < s.cfg.BatchRows {
-        if !s.rows.Next() {          // pgx: rows.Next(); mssql: rows.Next()
-            s.done = true
-            break
-        }
-        row, err := s.scanRow()      // driver-specific; returns DBRow with Types+Vals
-        if err != nil {
-            return nil, fmt.Errorf("<connector> source: scan: %w", err)
-        }
-        batch = append(batch, row)
-    }
-    if s.done && len(batch) == 0 {
-        return nil, io.EOF           // clean stream end -> DAG reaches SUCCEEDED
-    }
-    return dbbatch.DBBatch{Columns: s.columns, Rows: batch}, nil
-}
-```
-
-After the loop, **always check `rows.Err()`** (both drivers surface delayed errors there, not from `Next()`).
-
-- **Partial trailing batch returned first (nil error), then `io.EOF` on the next call** — getting this wrong either hangs the DAG (`wg.Wait` never returns) or silently drops the final rows.
-- Returning `io.EOF` while a non-empty batch is buffered drops data. Forbidden.
-
-### scanRow (driver-specific encode into DBBatch)
-
-**Postgres (pgx):**
-```go
-vals, err := s.rows.Values()  // []any, pgx decodes via its type registry
-// then for each val, switch on concrete type -> Kind tag + string slot
-```
-**SQL Server (database/sql):**
-```go
-cols := s.colTypes                       // []sql.ColumnType from rows.ColumnTypes()
-ptrs := make([]any, len(cols))
-for i, ct := range cols {
-    ptrs[i] = reflect.New(ct.ScanType()).Interface()
-}
-s.rows.Scan(ptrs...)
-// then deref each pointer, switch on concrete type -> Kind tag + string slot
-```
-
-Encode rules (shared, identical in both repos):
-| Go type | Kind | Vals encoding |
-|---------|------|---------------|
-| `int64` | `KindInt` | `strconv.FormatInt(v, 10)` |
-| `float64` | `KindFloat` | `strconv.FormatFloat(v, 'f', -1, 64)` |
-| `string` | `KindString` | as-is |
-| `bool` | `KindBool` | `strconv.FormatBool(v)` |
-| `time.Time` | `KindTime` | `v.Format(time.RFC3339Nano)` |
-| `[]byte` | `KindBytes` | `base64.StdEncoding.EncodeToString(v)` |
-| `nil` | `KindNil` | `""` |
-
-**Special case — pgx `pgtype.Numeric`:** coerce to `string` (via its `Value()` method or `.Int`/`.Exp`) at scan time and emit `KindString`. Registering the struct with gob is rejected (cross-version fragility). **Flag for human confirmation** — see §11.
-
-### Close
-
-1. `rows.Close()` first.
-2. Close the connection (`pool.Close()` for pgxpool; `db.Close()` for mssql).
-3. Idempotent: `Close` on an uninit Source returns `nil` (matches csv).
-
----
-
-## 5. Sink Component Design
-
-### ConfigSchema fields (Sink)
-
-| Field | Type | Required | Default | Notes |
-|-------|------|----------|---------|-------|
-| `host` | STRING | yes | — | DB host |
-| `port` | INTEGER | no | 5432 / 1433 | DB port |
-| `database` | STRING | yes | — | Database name |
-| `user` | STRING | yes | — | DB user |
-| `password` | SECRET | yes | — | DB password |
-| `table` | STRING | yes | — | Target table (e.g. `users` or `schema.users`) |
-| `columns` | STRING | no | — | Comma-separated column list for INSERT. If empty, Sink derives from `DBBatch.Columns`. |
-| `batchRows` (mssql only) | INTEGER | no | 1000 | Rows per INSERT transaction (pg uses CopyFrom) |
-| `sslmode` / `encrypt` | ENUM | no | driver default | Connection security |
-
-### Init
-
-1. Parse + validate config (same shape as Source).
-2. Build DSN, open connection, `Ping()`.
-3. Store the connection handle. No prepare step for pg (CopyFrom is per-batch). mssql optionally prepares the INSERT statement on first `WriteBatch`.
-
-### WriteBatch — insert strategy differs by driver (decisive recommendation)
-
-**Postgres Sink: `CopyFrom` (binary COPY protocol) as the default.**
-
-Rationale (from Agent 3): CopyFrom is documented as "faster than an insert with as few as 5 rows" and is the idiomatic bulk-load path for pgx. The `DBBatch.Rows [][]string` must be converted to `[][]any` for `pgx.CopyFromRows`, decoding each `Vals` slot back to its typed Go value per the `Types` tag.
-
-```go
-func (s *Sink) WriteBatch(batch sdk.Batch) error {
-    dbb, ok := batch.(dbbatch.DBBatch)
-    if !ok {
-        return fmt.Errorf("postgres sink: expected dbbatch.DBBatch, got %T", batch)
-    }
-    if len(dbb.Rows) == 0 { return nil }
-    cols := dbb.Columns
-    if len(s.cfg.Columns) > 0 { cols = parseColumns(s.cfg.Columns) }
-    src := &copySource{batch: dbb, cols: cols}  // implements pgx.CopyFromSource
-    _, err := s.pool.CopyFrom(ctx, pgx.Identifier{s.cfg.Table}, cols, src)
-    if err != nil { return fmt.Errorf("postgres sink: copy: %w", err) }
-    return nil
-}
-```
-
-**Why CopyFrom over batched INSERT for pg:** purpose-built for bulk insert, benchmarks consistently favor it even at small row counts, and `pgx.CopyFromRows` accepts the typed `[][]any` directly. **Upsert/`ON CONFLICT` is NOT supported by CopyFrom** — v1 is append-only. The staging-table pattern for idempotency is a documented v2 path (§11). **Flag for human confirmation.**
-
-**SQL Server Sink: prepared INSERT inside a transaction, batched.**
-
-Rationale (from Agent 4): `mssql.CopyIn`/BulkCopy forces importing the `mssql` subpackage, requires a fixed known column list, and breaks Always Encrypted. The prepared-INSERT-in-tx path is pure `database/sql`, flexible, and adequate for plugin throughput.
-
-```go
-func (s *Sink) WriteBatch(batch sdk.Batch) error {
-    dbb, ok := batch.(dbbatch.DBBatch)
-    if !ok {
-        return fmt.Errorf("sqlserver sink: expected dbbatch.DBBatch, got %T", batch)
-    }
-    if len(dbb.Rows) == 0 { return nil }
-    cols := dbb.Columns
-    if len(s.cfg.Columns) > 0 { cols = parseColumns(s.cfg.Columns) }
-    placeholders := mssqlPlaceholders(len(cols))  // @p1,@p2,...
-    stmt := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)",
-        s.cfg.Table, strings.Join(cols, ","), placeholders)
-    tx, err := s.db.BeginTx(ctx, nil)
-    if err != nil { return fmt.Errorf("sqlserver sink: begin: %w", err) }
-    prepared, err := tx.PrepareContext(ctx, stmt)
-    if err != nil { /* rollback */ return ... }
-    for _, row := range dbb.Rows {
-        args := decodeRowToArgs(row, cols)  // []any typed per Kind tag
-        if _, err := prepared.ExecContext(ctx, args...); err != nil { /* rollback */ return ... }
-    }
-    prepared.Close()
-    return tx.Commit()
-}
-```
-
-**`decodeRowToArgs`** reads the `Types` byte and converts each `Vals` string back to the typed Go value: `KindInt`→`int64`, `KindTime`→`time.Time`, `KindBytes`→`[]byte` base64-decoded, `KindNil`→`nil`, etc. This is where type fidelity pays off — the INSERT params are correctly typed.
-
-### Close
-
-Close the connection (`pool.Close()` / `db.Close()`). Idempotent.
-
----
-
-## 6. SECRET Password Handling
-
-Confirmed against `planx-sdk-go/sdk/schema.go:51-54`: `SecretField` is identical in signature to other field constructors; it sets `FieldType_FIELD_TYPE_SECRET`. The proto `ConfigValue` oneof (schema.proto:52-60) has only `string_value`/`int_value`/`double_value`/`bool_value` — **there is no `SecretValue` wire kind**.
-
-Therefore:
-- **ConfigSchema:** declared with `sdk.SecretField("password", sdk.Required(), sdk.WithDescription("DB password"))` — purely a UI-masking + never-logged hint for the Designer/SDK.
-- **Plugin Config struct:** `Password string \`json:"password"\`` — the value arrives as a **plain JSON string** inside the Init `config []byte`. Parses normally.
-- **Engine never logs it** — the SDK masks SECRET fields; the plugin honors this by **never `fmt.Printf`-ing the config or DSN**.
-- **DSN construction:** the password is interpolated into the connection string inline (both pgx and mssqldb require it in the DSN; there is no separate setter). Use `net/url` with `url.UserPassword(user, password)` so it is URL-encoded safely and any special characters are handled.
-
----
-
-## 7. ConfigSchema (Alpha types) — 4 schemas total
-
-Verified field-builder signatures against `planx-sdk-go/sdk/schema.go`.
-
-### postgres-source
-
-```go
-sdk.Schema(
-    sdk.StringField("host", sdk.Required(), sdk.WithDescription("PostgreSQL host")),
-    sdk.IntegerField("port", sdk.WithDefault(sdk.IntValue(5432)), sdk.WithDescription("PostgreSQL port")),
-    sdk.StringField("database", sdk.Required(), sdk.WithDescription("Database name")),
-    sdk.StringField("user", sdk.Required(), sdk.WithDescription("DB user")),
-    sdk.SecretField("password", sdk.Required(), sdk.WithDescription("DB password")),
-    sdk.StringField("query", sdk.Required(), sdk.WithExample("SELECT * FROM users"), sdk.WithDescription("SELECT query (finite result set)")),
-    sdk.IntegerField("batchRows", sdk.WithDefault(sdk.IntValue(1000)), sdk.WithDescription("Rows per batch")),
-    sdk.EnumField("sslmode", []string{"disable", "require", "verify-ca", "verify-full"}, sdk.WithDefault(sdk.StringValue("disable")), sdk.WithDescription("SSL mode")),
-)
-```
-
-DSN: `fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=%s", user, url.QueryEscape(password), host, port, database, sslmode)` — built via `net/url` for safe password encoding.
-
-### postgres-sink
-
-```go
-sdk.Schema(
-    sdk.StringField("host", sdk.Required()),
-    sdk.IntegerField("port", sdk.WithDefault(sdk.IntValue(5432))),
-    sdk.StringField("database", sdk.Required()),
-    sdk.StringField("user", sdk.Required()),
-    sdk.SecretField("password", sdk.Required(), sdk.WithDescription("DB password")),
-    sdk.StringField("table", sdk.Required(), sdk.WithDescription("Target table (e.g. users or public.users)")),
-    sdk.StringField("columns", sdk.WithDescription("Comma-separated column list; if empty, uses batch column schema")),
-    sdk.EnumField("sslmode", []string{"disable", "require", "verify-ca", "verify-full"}, sdk.WithDefault(sdk.StringValue("disable"))),
-)
-```
-
-### sqlserver-source
-
-```go
-sdk.Schema(
-    sdk.StringField("host", sdk.Required(), sdk.WithDescription("SQL Server host")),
-    sdk.IntegerField("port", sdk.WithDefault(sdk.IntValue(1433)), sdk.WithDescription("SQL Server port")),
-    sdk.StringField("database", sdk.Required(), sdk.WithDescription("Database name")),
-    sdk.StringField("user", sdk.Required(), sdk.WithDescription("DB user")),
-    sdk.SecretField("password", sdk.Required(), sdk.WithDescription("DB password")),
-    sdk.StringField("query", sdk.Required(), sdk.WithExample("SELECT * FROM dbo.users"), sdk.WithDescription("SELECT query (finite result set)")),
-    sdk.IntegerField("batchRows", sdk.WithDefault(sdk.IntValue(1000)), sdk.WithDescription("Rows per batch")),
-    sdk.EnumField("encrypt", []string{"true", "false"}, sdk.WithDefault(sdk.StringValue("false")), sdk.WithDescription("Encrypt connection (TLS)")),
-)
-```
-
-DSN: built via `net/url` as `sqlserver://user:password@host:port?database=...&encrypt=...` — `url.UserPassword` handles password encoding.
-
-### sqlserver-sink
-
-```go
-sdk.Schema(
-    sdk.StringField("host", sdk.Required()),
-    sdk.IntegerField("port", sdk.WithDefault(sdk.IntValue(1433))),
-    sdk.StringField("database", sdk.Required()),
-    sdk.StringField("user", sdk.Required()),
-    sdk.SecretField("password", sdk.Required(), sdk.WithDescription("DB password")),
-    sdk.StringField("table", sdk.Required(), sdk.WithDescription("Target table (e.g. dbo.users)")),
-    sdk.StringField("columns", sdk.WithDescription("Comma-separated column list; if empty, uses batch column schema")),
-    sdk.IntegerField("batchRows", sdk.WithDefault(sdk.IntValue(1000)), sdk.WithDescription("Rows per INSERT transaction")),
-    sdk.EnumField("encrypt", []string{"true", "false"}, sdk.WithDefault(sdk.StringValue("false"))),
-)
-```
-
----
-
-## 8. Testing Strategy
-
-**Two tiers:** unit (no DB, TDD, fast — runs on every change) and container e2e (real DB, later, after user pulls images).
-
-### The DB seam interface (unit-test enabler)
-
-Both Source and Sink talk to the DB through a small interface so tests inject a fake. This is the single most important testability decision.
-
-```go
-// internal/source/conn.go (postgres); mirrored in sqlserver
-type querier interface {
-    Query(ctx context.Context, sql string, args ...any) (rowsIterator, error)
-    Close()
-}
-
-type rowsIterator interface {
-    Next() bool
-    Columns() []string                  // pg: from FieldDescriptions; mssql: rows.Columns
-    ScanValues() ([]any, error)         // pg: rows.Values(); mssql: reflect-Scan into ptrs
-    Err() error
-    Close()
-}
-```
-
-The production `Source` holds a `querier`. `Init` builds a real pgxpool/sql.DB-backed `querier`; tests inject a `fakeQuerier` that yields canned rows. The Sink gets an analogous `executor` seam (`BeginTx`/`Prepare`/`Exec`/`Commit`, or `CopyFrom` for pg).
-
-**NOTE:** For the mssql Sink the seam is the `*sql.DB` interface subset (`BeginTx`, `Close`). For the pg Sink the seam is `pgxpool.Pool`'s `CopyFrom` method — define a narrow interface around just that method.
-
-### Unit tests cover (TDD, no DB)
-
-Mirrors the csv test conventions:
-1. **Compile-time SPI conformance:** `var _ sdk.SourceSPI = source.New()` and `var _ sdk.SinkSPI = sink.New()`.
-2. **`dbbatch.DBBatch` gob round-trip:** encode via the SDK's codec (`internal/batch.NewCodec().Pack/Unpack`), assert `Columns`/`Rows`/`Types`/`Vals` survive intact. This is the regression test for the gob footgun — it fails loudly if `RegisterType` is ever dropped.
-3. **`encodeRow` / `decodeRowToArgs` type fidelity:** for every Kind tag — `int64`, `float64`, `string`, `bool`, `time.Time`, `[]byte`, `nil`. Especially `float64` round-trip precision and `[]byte` base64.
-4. **Init config-parse:** valid JSON, invalid JSON, missing required fields (each returns the correct `<connector> <component>: ...` error), defaults applied (`port`, `batchRows`, `sslmode`).
-5. **Source ReadBatch via fake querier:** (a) full batch, (b) partial trailing batch then `io.EOF`, (c) empty result → immediate `io.EOF`, (d) `rows.Err()` surfaced as error.
-6. **Sink WriteBatch via fake executor:** (a) empty batch is a no-op, (b) type-assertion failure returns clear error (`expected dbbatch.DBBatch, got %T`), (c) columns override from config takes precedence over batch columns.
-7. **Close:** uninit Source/Sink `Close()` returns nil; post-Init `Close()` calls through to the seam and returns its error.
-8. **NULL round-trip:** `KindNil` slot → Sink emits `nil` arg, not empty string.
-
-### Container e2e covers (later, against real DBs)
-
-| Test | Postgres | SQL Server |
-|------|----------|------------|
-| Round-trip: create table → Source SELECT → Sink INSERT into second table → assert row equality | yes | yes |
-| Type fidelity across all SQL types (`int`, `bigint`, `numeric`, `text`, `varchar`, `bytea`/`varbinary`, `timestamp`/`datetime2`, `bool`/`bit`) | yes | yes |
-| NULL preservation | yes | yes |
-| Empty result set → DAG reaches SUCCEEDED | yes | yes |
-| Large batch (10k rows) — throughput sanity | yes | yes |
-| CopyFrom path (pg) vs INSERT path (mssql) at scale | yes | n/a |
-| SSL/encrypt toggle | optional | optional |
-
-E2e harness: Apple containers (Postgres image + SQL Server image), the Planx engine running a real DAG connecting source→sink, assert via a direct driver connection.
-
----
-
-## 9. Directory Layout
-
-Identical for both repos (mirrors csv exactly, plus the `internal/dbbatch/` shared-envelope file).
-
-```
-planx-plugin-postgres/                  planx-plugin-sqlserver/
-├── cmd/                                ├── cmd/
-│   └── plugin/                         │   └── plugin/
-│       └── main.go                     │       └── main.go
-├── internal/                           ├── internal/
-│   ├── source/                         │   ├── source/
-│   │   ├── source.go                   │   │   ├── source.go
-│   │   ├── source_test.go              │   │   ├── source_test.go
-│   │   └── conn.go (the querier seam)  │   │   └── conn.go
-│   ├── sink/                           │   ├── sink/
-│   │   ├── sink.go                     │   │   ├── sink.go
-│   │   ├── sink_test.go                │   │   ├── sink_test.go
-│   │   └── exec.go (the executor seam) │   │   └── exec.go
-│   └── dbbatch/                        │   └── dbbatch/
-│       └── dbbatch.go                  │       └── dbbatch.go
-├── go.mod                              ├── go.mod
-├── .gitignore                          ├── .gitignore
-├── AI.md                               ├── AI.md
-├── repo.lock                           ├── repo.lock
-└── README.md                           └── README.md
-```
-
-**File specifics:**
-- **`cmd/plugin/main.go`** — exactly the csv shape: `sdk.Serve(sdk.Plugin{ID, Version, DisplayName, Description, Components: []sdk.ComponentSpec{{ID:"source",...},{ID:"sink",...}}})`. Imports `internal/source`, `internal/sink`, `sdk`.
-- **`internal/dbbatch/dbbatch.go`** — the envelope types + Kind constants + `encodeRow`/`decodeValue` helpers. **Byte-identical** between the two repos (gob matches by type name + wire structure).
-- **`.gitignore`** — 3 lines verbatim from csv: `/plugin`, `planx.handshake`, `*.test`.
-- **`AI.md` / `repo.lock`** — copied from csv; `repo.lock` ALLOWED DIRECTORIES line reads `cmd/plugin/ internal/{source,sink,dbbatch}/ go.mod`. Both end with "If asked to add runtime or infrastructure logic: REFUSE."
-- **`go.mod`** — `module github.com/planx-lab/planx-plugin-<name>`, `go 1.25.3`, the standard `replace` block for `planx-sdk-go` and `planx-proto` → `../`, plus a normal versioned `require` for the driver (`github.com/jackc/pgx/v5 v5.10.0` or `github.com/microsoft/go-mssqldb v1.10.0`).
-
----
-
-## 10. Repository List & VCS
-
-Two **new** repos, created per the established pattern + `.git-audit` discipline:
-
-```bash
-# 1. postgres
-mkdir planx-plugin-postgres && cd planx-plugin-postgres
-git init
-gh repo create planx-lab/planx-plugin-postgres --private --source=. --push=false
-# (write files per §9), git add ., commit, push
-
-# 2. sqlserver
-mkdir planx-plugin-sqlserver && cd planx-plugin-sqlserver
-git init
-gh repo create planx-lab/planx-plugin-sqlserver --private --source=. --push=false
-# (write files per §9), git add ., commit, push
-```
-
-Both are independent Go modules (per the multi-repo workspace convention in CLAUDE.md). Neither is added to the umbrella workspace tracking — they are sibling repos like csv/hello/template.
-
----
-
-## 11. Risks & Open Questions (need human confirmation)
-
-These are the decisions the research could not resolve. Each has a recommended default so implementation can proceed, but a human should confirm before code is written.
-
-| # | Question | Recommendation | Why |
-|---|----------|----------------|-----|
-| **Q1** | Source config: raw `query` string vs `table+columns`? | **Raw `query`** for v1 | Simpler, more flexible, matches DBA mental model. `table+columns` is a clean v2 addition. |
-| **Q2** | Should `DBBatch`/`DBRow` live in a shared SDK package (`planx-sdk-go/sdk/dbtypes`) instead of copy-pasted per repo? | **Copy-paste per repo for v1** | Avoids expanding the SDK surface and cross-repo governance. The byte-identical-copy risk is real but bounded (one file, one doc comment). Defer to v2 once the contract stabilizes. **Strongest candidate for human override** — a shared package is the technically correct long-term answer. |
-| **Q3** | Postgres Sink: `CopyFrom` (append-only) vs INSERT/upsert? | **CopyFrom-only for v1** | Idiomatic, fast, simple. Upsert via staging table is a documented v2 path. Means v1 pg Sink cannot do idempotent replays. |
-| **Q4** | pgx `pgtype.Numeric`: coerce to string at scan, register with gob, or decode as float64? | **Coerce to string at scan** | Preserves precision, no gob registration, no cross-version struct fragility. Emit `KindString`. |
-| **Q5** | `sslmode`/`encrypt` default: `disable`/`false` (dev-friendly) or `require`/`true` (secure-by-default)? | **Default `disable`/`false`, ENUM-configurable** | Matches dev ergonomics; production users set it explicitly. Matches csv/hello having no security model. |
-| **Q6** | Should the Source implement `Validate` (ComponentSpec) for a real Designer connectivity check? | **Leave `nil` for v1** | csv/template/hello all leave it nil (schema-only). A real `Validate` (open+ping) is a nice v2 UX win but diverges from the canonical pattern. |
-| **Q7** | Init `context.Context`: honor it for cancellation, or keep `_ context.Context` like csv? | **Keep `_` for v1** | No evidence the SDK propagates a meaningful deadline into Init; deviating risks inconsistency. Surface as a follow-up if cancellation is needed. |
-| **Q8** | Batch size default (`batchRows`)? | **1000** | Aligns with Agent 3's CopyFrom efficiency guidance and Agent 4's INSERT-throughput guidance. Tunable. |
-
-**Risks (not questions — these will bite if ignored):**
-
-- **gob registration symmetry:** if a future sink forgets `sdk.RegisterType(dbbatch.DBBatch{})` in `init()`, decode panics at runtime with no useful message. Mitigation: the gob round-trip unit test (§8 test 2) and a defensive `batch.(dbbatch.DBBatch)` assertion in every Sink's WriteBatch that surfaces a clear error.
-- **`DBBatch`/`DBRow` byte-identical copy fragility:** a field rename or reorder in one repo breaks cross-connector interop silently (gob matches by name + wire). Mitigation: the e2e round-trip test (§8) and a doc comment on the type.
-- **`time.Time` behind `any` (pgx):** unregistered → encode fails. Mitigated by the envelope (no `any` leaves on the wire) but worth a comment in the source's scan code so a future maintainer doesn't "simplify" it back to `[]any`.
-- **CopyFrom requires binary-format-capable pgtype for every column:** almost all builtin Postgres types qualify; custom ENUMs/domains need `Conn.LoadType` + `Map.RegisterType` or CopyFrom errors. v1 documents "builtin types only."
-- **Driver version vs Go toolchain:** pin pgx v5.10.0 and mssqldb v1.10.0; both are pure Go (no CGO) and compatible with `go 1.25.3`. A driver requiring a newer Go breaks the build.
-- **PgBouncer transaction-mode pooling** is incompatible with pgx's prepared-statement cache. Surface a `statement_cache: false` config option in v2 if users hit this.
-
----
-
-## 12. Implementation Ordering
-
-**Postgres first.** Rationale: pgx is better documented, `rows.Values()` + `CopyFrom` give the cleanest read/write path, and the gob/type-fidelity issues are sharpest there (time.Time, pgtype.Numeric). Solving them on pg first means the mssql connector inherits the answers.
-
-### Per-connector task breakdown
-
-```
-1. Bootstrap repo + go.mod + AI.md + repo.lock + .gitignore
-   → verify: go build ./... succeeds with empty source/sink
-2. internal/dbbatch/dbbatch.go + unit tests (gob round-trip via SDK codec, encodeRow/decodeValue per Kind)
-   → verify: go test ./internal/dbbatch/ — gob round-trip green BEFORE touching source/sink
-3. Source TDD (with fake querier seam):
-   a. compile-time SPI conformance
-   b. Init config-parse + required-field errors + defaults
-   c. ReadBatch: full / partial-then-EOF / empty-immediate-EOF / rows.Err()
-   d. Close uninit + Close post-Init
-   → verify: go test ./internal/source/ — all green, no real DB touched
-4. Sink TDD (with fake executor seam):
-   a. compile-time SPI conformance
-   b. Init config-parse + required-field errors
-   c. WriteBatch: empty no-op / type-assertion error / columns override / NULL → nil arg
-   d. Close uninit + Close post-Init
-   → verify: go test ./internal/sink/ — all green
-5. cmd/plugin/main.go (ConfigSchema per §7, both ComponentSpecs)
-   → verify: go build → ./plugin runs, prints handshake JSON, serves Discover
-6. Container e2e (LATER, after user pulls images):
-   a. round-trip across all SQL types
-   b. NULL preservation
-   c. empty result → DAG SUCCEEDED
-   d. 10k-row throughput sanity
-   → verify: real rows land in real DB, byte-equal to source
-```
-
-Order across the two connectors: **all of postgres (tasks 1-5) first**, then sqlserver (1-5), then e2e for both. The dbbatch file and the Kind-tag table are defined once on postgres and copy-pasted verbatim into sqlserver at task 2.
-
----
-
-## 13. Performance Baselines & Cross-Connector Validation
-
-**Measured 2026-07-03**, Docker containers on Apple Silicon (darwin/arm64), local loopback (127.0.0.1). `batchRows=1000`, 7 columns (int/string/float/bool/timestamp/binary/null). NULL preservation verified (1000/10000 NULL notes correct in all three pipelines). All three pipelines: execution SUCCEEDED, 10,000 rows landed byte-equal to source.
-
-| Pipeline | Rows | Elapsed | Throughput | Notes |
-|----------|------|---------|------------|-------|
-| PG→PG (CopyFrom) | 10,000 | 0.65s | 15,385 rows/s | pgx binary COPY protocol |
-| MSSQL→MSSQL (INSERT tx) | 10,000 | 2.71s | 3,690 rows/s | prepared INSERT per row in transaction |
-| PG→MSSQL (cross-connector) | 10,000 | 2.72s | 3,676 rows/s | cross-DB gob overhead negligible |
-
-**Environment:** PostgreSQL 16.11-alpine + SQL Server 2025-latest in Docker containers, Apple Silicon, local loopback.
-
-### Cross-connector gob interop
-
-Cross-DB pipelines work because both connector repos register the `DBBatch` envelope under a shared wire name via `gob.RegisterName("planx.io/dbbatch.DBBatch", ...)`. This is the fix that enables `postgres-source → sqlserver-sink` (and the reverse) to decode each other's payloads across separate OS processes with independent per-process gob registries.
-
-### Analysis
-
-- **PG CopyFrom is ~4x faster than MSSQL INSERT** — expected. Postgres uses the binary COPY protocol (single bulk operation); SQL Server uses prepared INSERT per row inside a transaction (no native CopyFrom equivalent in `go-mssqldb`).
-- **Cross-connector overhead is negligible** — the PG→MSSQL throughput (3,676 rows/s) is essentially identical to the MSSQL→MSSQL throughput (3,690 rows/s). gob encode/decode of the `DBBatch` envelope is not the bottleneck; the sink driver's INSERT path dominates.
-
-**Note:** these are LOCAL loopback baselines for Alpha validation, not production benchmarks. Real-world throughput depends on network latency, DB load, schema width, and row size.
-
----
-
-### Footnote: confirmed against live codebase
-
-The following were read directly from `/Users/mw/workspace/repo/github.com/planx-lab/` during synthesis and ground the recommendations above:
-- `planx-sdk-go/internal/batch/codec.go` — gob-through-`batchWrapper{Batch any}`, pre-registers only `map[string]string{}`.
-- `planx-sdk-go/sdk/batch.go` — `type Batch = any`; `RegisterType` is a pass-through to `gob.Register`.
-- `planx-sdk-go/sdk/schema.go` — full field-builder API (`StringField`/`IntegerField`/`SecretField`/`EnumField` + `Required`/`WithDefault`/`WithDescription`/`WithExample`); `ConfigValue` helpers `StringValue`/`IntValue`/`BoolValue`; no `SecretValue`.
-- `planx-plugin-csv/cmd/plugin/main.go` — canonical `sdk.Serve` shape.
-- `planx-plugin-csv/internal/{source,sink}/*.go` — canonical Source+Sink patterns, two-phase EOF, `RegisterType([][]string{})`, error-wrapping convention.
-- `planx-plugin-csv/go.mod`, `.gitignore`, `repo.lock`, `AI.md` — boilerplate to copy.",
-  "workflowProgress": [
-    {
-      "type": "workflow_phase",
-      "index": 1,
-      "title": "Research"
-    },
-    {
-      "type": "workflow_phase",
-      "index": 2,
-      "title": "Synthesize"
-    },
-    {
-      "type": "workflow_agent",
-      "index": 1,
-      "label": "sdk-gob-contract",
-      "phaseIndex": 1,
-      "phaseTitle": "Research",
-      "agentId": "a99bd4e271e807572",
-      "model": "glm-5.2[1m]",
-      "fallbackModel": "glm-5.2",
-      "state": "done",
-      "startedAt": 1782888249054,
-      "queuedAt": 1782888249044,
-      "attempt": 1,
-      "lastToolName": "StructuredOutput",
-      "lastToolSummary": "The planx-sdk-go batch contract is a thin gob wrapper. sdk.…",
-      "promptPreview": "Investigate the planx-sdk-go batch/gob serialization contract — this determines what payload types a plugin's Batch can be.
-
-Read these files in /Users/mw/workspace/repo/github.com/planx-lab/planx-sdk-go/ :
-- sdk/batch.go (the public Batch alias + RegisterType)
-- internal/batch/*.go (the Codec: Pack/Unpack implementation)
-- internal/runtime/source_service.go / processor_service.go / sink_service.g…",
-      "lastProgressAt": 1782888486315,
-      "tokens": 96614,
-      "toolCalls": 23,
-      "durationMs": 237261,
-      "resultPreview": "{"summary":"The planx-sdk-go batch contract is a thin gob wrapper. sdk.Batch is an alias for any (sdk/batch.go:5). Batches are wrapped in batchWrapper{Batch any} and gob-encoded to bytes via gob.NewEncoder(buf).Encode (internal/batch/codec.go:35-36), then carried opaquely in pb.Batch.payload (planx-proto/v4/batch.proto:11-14). The engine never inspects payload bytes (dag_run.go only concatenates t…"
-    },
-    {
-      "type": "workflow_agent",
-      "index": 2,
-      "label": "connector-pattern (retry 1)",
-      "phaseIndex": 1,
-      "phaseTitle": "Research",
-      "agentId": "a846003e8ac4e198e",
-      "model": "glm-5.2[1m]",
-      "fallbackModel": "glm-5.2",
-      "state": "done",
-      "startedAt": 1782888249055,
-      "queuedAt": 1782888249044,
-      "attempt": 2,
-      "lastAttemptReason": "stalled",
-      "lastToolName": "StructuredOutput",
-      "lastToolSummary": "Extracted the canonical Planx Source+Sink connector pattern…",
-      "promptPreview": "Extract the canonical Planx connector pattern from the existing real connectors, so the new SQL Server + PostgreSQL connectors follow it exactly.
-
-Read in /Users/mw/workspace/repo/github.com/planx-lab/ :
-- planx-plugin-csv/ (the FIRST real multi-component connector: cmd/plugin/main.go, internal/source/source.go, internal/sink/sink.go, internal/source/source_test.go, internal/sink/sink_test.go, go.…",
-      "lastProgressAt": 1782888718992,
-      "tokens": 107364,
-      "toolCalls": 36,
-      "durationMs": 469936,
-      "resultPreview": "{"summary":"Extracted the canonical Planx Source+Sink connector pattern from planx-plugin-csv (the first real multi-component connector), cross-checked against planx-plugin-template-go and planx-plugin-source-hello, and verified every SDK signature (SPI interfaces, Schema/SecretField builders, RegisterType, Serve/ComponentSpec) directly in planx-sdk-go/sdk. The pattern is consistent across all thr…"
-    },
-    {
-      "type": "workflow_agent",
-      "index": 3,
-      "label": "pgx-postgres",
-      "phaseIndex": 1,
-      "phaseTitle": "Research",
-      "agentId": "af99094759c3a1513",
-      "model": "glm-5.2[1m]",
-      "fallbackModel": "glm-5.2",
-      "state": "done",
-      "startedAt": 1782888249055,
-      "queuedAt": 1782888249044,
-      "attempt": 1,
-      "lastToolName": "StructuredOutput",
-      "lastToolSummary": "Researched pgx/v5 (latest v5.10.0) for a Planx PG Source+Si…",
-      "promptPreview": "Research the PostgreSQL driver github.com/jackc/pgx/v5 for building a Planx Source (batch SELECT) + Sink (batch INSERT) connector. Use web search + the driver's documentation/source.
-
-Cover precisely:
-1. Connection: how to connect (pgx.ParseConfig + pgx.Connect, or pgxpool.New). Connection string format (postgres:// or key=value). Recommend pool vs single conn for a plugin.
-2. Source (batch SELECT…",
-      "lastProgressAt": 1782888742893,
-      "tokens": 130859,
-      "toolCalls": 24,
-      "durationMs": 493838,
-      "resultPreview": "{"summary":"Researched pgx/v5 (latest v5.10.0) for a Planx PG Source+Sink connector and empirically verified the gob serialization behavior against the actual Planx SDK codec (/Users/mw/workspace/repo/github.com/planx-lab/planx-sdk-go/internal/batch/codec.go). The decisive finding: the SDK batch wire format is gob-through-interface (batchWrapper{Batch any}), which has a hard rule that EVERY concre…"
-    },
-    {
-      "type": "workflow_agent",
-      "index": 4,
-      "label": "mssql-sqlserver",
-      "phaseIndex": 1,
-      "phaseTitle": "Research",
-      "agentId": "a446f0e13e982f799",
-      "model": "glm-5.2[1m]",
-      "fallbackModel": "glm-5.2",
-      "state": "done",
-      "startedAt": 1782888249055,
-      "queuedAt": 1782888249044,
-      "attempt": 1,
-      "lastToolName": "StructuredOutput",
-      "lastToolSummary": "Researched github.com/microsoft/go-mssqldb (v1.10.0, the of…",
-      "promptPreview": "Research the SQL Server driver github.com/microsoft/go-mssqldb for building a Planx Source (batch SELECT) + Sink (batch INSERT) connector. Use web search + the driver's documentation/source.
-
-Cover precisely:
-1. Connection: driver registration (mssqldb imported for side-effects), sql.Open("sqlserver", connString). Connection string format (sqlserver:// URL with user:pass@host:port?database=..., or…",
-      "lastProgressAt": 1782888780946,
-      "tokens": 119177,
-      "toolCalls": 27,
-      "durationMs": 531891,
-      "resultPreview": "{"summary":"Researched github.com/microsoft/go-mssqldb (v1.10.0, the official Microsoft Go SQL Server driver) for a Planx Source (batch SELECT) + Sink (batch INSERT) connector. The driver is a standard database/sql driver registered under name \"sqlserver\", supports URL/ADO/ODBC DSN formats with the password passed inline, and returns heterogeneous Go types per column (int64/bool/float64/string/t…"
-    },
-    {
-      "type": "workflow_agent",
-      "index": 5,
-      "label": "gob-heterogeneous-rows",
-      "phaseIndex": 1,
-      "phaseTitle": "Research",
-      "agentId": "a573de2797ce23e7b",
-      "model": "glm-5.2[1m]",
-      "fallbackModel": "glm-5.2",
-      "state": "done",
-      "startedAt": 1782888249055,
-      "queuedAt": 1782888249044,
-      "attempt": 1,
-      "lastToolName": "StructuredOutput",
-      "lastToolSummary": "Analyzed how to represent heterogeneous DB rows (int/string…",
-      "promptPreview": "THIS IS THE CENTRAL TECHNICAL RISK. Solve: how to represent heterogeneous DB rows (mixed int/string/float/bytes/time/nil column values) as a gob-serializable Planx Batch payload, given the SDK's gob codec.
-
-Background: csv used [][]string (uniform string type, gob-registered via init(){sdk.RegisterType([][]string{})}). DB rows are heterogeneous. gob does NOT serialize interface{}/any values unless…",
-      "lastProgressAt": 1782888551930,
-      "tokens": 95370,
-      "toolCalls": 20,
-      "durationMs": 302875,
-      "resultPreview": "{"summary":"Analyzed how to represent heterogeneous DB rows (int/string/float/bytes/time/nil) as a gob-serializable Planx Batch, given the SDK wraps every batch in `batchWrapper{Batch any}` (codec.go:34-44) and Source/Sink are separate OS processes with independent per-process `gob.Register` global state. Empirically tested all six options for gob-roundtrip feasibility, payload bloat, and type fid…"
-    },
-    {
-      "type": "workflow_agent",
-      "index": 6,
-      "label": "synthesize-design (retry 2)",
-      "phaseIndex": 2,
-      "phaseTitle": "Synthesize",
-      "agentId": "a5e3c29f5982909b5",
-      "model": "glm-5.2[1m]",
-      "fallbackModel": "glm-5.2",
-      "state": "done",
-      "startedAt": 1782888780949,
-      "queuedAt": 1782888780947,
-      "attempt": 3,
-      "lastAttemptReason": "stalled",
-      "lastToolName": "Bash",
-      "lastToolSummary": "cat /Users/mw/workspace/repo/github.com/planx-lab/planx-plu…",
-      "promptPreview": "Synthesize a unified design document for two new Planx connectors — planx-plugin-postgres (PostgreSQL) and planx-plugin-sqlserver (SQL Server) — each a single self-describing binary with a Source component (batch SELECT, finite/EOF) and a Sink component (batch INSERT).
-
-Here are the research findings from 5 parallel agents (SDK gob contract, connector pattern, pgx, mssqldb, gob-heterogeneous-rows)…",
-      "lastProgressAt": 1782889496719,
-      "tokens": 111022,
-      "toolCalls": 14,
-      "durationMs": 715769,
-      "resultPreview":
+# Builtin Integration: Connections and SQL
+
+Status: current implementation design and scoped execution evidence, 2026-09-10.
+Authority: [ADR-017](adr/017-builtin-typed-data-integration.md), its approved
+[original brief](plans/Planx_4.0_Builtin_Data_Integration_Implementation_Brief.md)
+and the existing [workbench](unified-ui-design.md).
+Implementation evidence belongs in the
+[acceptance matrix](plans/2026-09-08-builtin-acceptance-matrix.md).
+The requirements below are not claims that the current code already meets them.
+
+## 1. One integration path, explicit database differences
+
+Official database components are builtin-only in Engine's SQL domain, registered
+in the existing Catalog and resolved by the single Resolver/DAG Runtime.
+Keep plugin_id/component_id identities and public planx-sdk-go/record data.
+Database connection construction, authentication adaptation, metadata, quoting,
+bound parameters, exact conversion and commit behavior belong to the domain,
+not the generic Executor. A common workflow does not make drivers or server
+versions interchangeable. Do not create per-database products or a universal
+database framework.
+
+Keep CEL, Lookup and the measured typed-row physical baseline. Genuine external
+protocol/SDK/template and regression components remain supported; they are not
+duplicate official implementations. Repository consolidation is not a prerequisite.
+
+## 2. Current source baseline
+
+- IMPLEMENTED in the current working tree: Catalog-owned structured Connection
+  profiles, authenticated encrypted credentials, immutable declared-resource
+  sets, original editor revisions and connection-scoped stop/change admission.
+  Environment input is migration-only, not the public editor or a live resolver.
+- Accepted executions retain bindingVersion=managed-v1, the saved definition,
+  component versions and Connection runtime revisions. Saving a draft does not
+  start an execution. Shared SQL cursor writers are fenced; failed/interrupted
+  recovery contracts reject blind resume. These SQL guards do not yet cover
+  every full-scan or non-SQL delivery mode.
+- VERIFIED real managed vertical slice on isolated SQL Server 17.0.4065.4 and
+  PostgreSQL 18.6: 3 Source rows -> exact CEL -> dimension Lookup ->
+  Validate/Filter -> 2 independently reconciled target rows; 1 filtered row,
+  3 acknowledged deliveries, cursor 9223372036854775807 and zero InFlight.
+  Reusing the same durable run request returned the same execution without
+  another target write. This does not certify all failure/recovery modes.
+- VERIFIED narrow real exploration: PostgreSQL 18.6 projection-view Preview;
+  SQL Server and MySQL 8.4.8 ordinary-table and restricted projection-view
+  discovery/Preview, including exact Decimal, Int64 and NULL/empty distinctions.
+  Oracle 11.2.0.4.0 and openGauss real compatibility remain unverified.
+- VERIFIED scoped local gates include vault authentication and atomic credential
+  persistence, immutable resource bindings, selected API -race tests, runtime
+  and external SDK/template/regression packages. The vault constructor now
+  canonicalizes its managed-store parent path; `TMPDIR=/private/tmp` in test
+  commands isolates temporary build/test files and is not a runtime workaround.
+- Actual partial-commit evidence retains 3 rows at one required target, 0 at the
+  other, no source ACK and no checkpoint. Its original fault-order test FAILED.
+  A separate same-current-state process restart rejected a new run with the
+  recovery reconciliation error and left both target counts unchanged.
+  That later negative gate does not turn the failed fault-order test into a pass.
+- Current local implementation gates are green for the repaired Connection
+  envelope, credential initialization, cleanup classification and Designer
+  workflow covered by the final 44-file/467-test suite, zero-error lint and
+  production build. This is not a global compatibility claim: real Oracle
+  11.2.0.4, openGauss on a compatible fixture host, vendor public-service
+  compatibility and the complete Docker image remain BLOCKED or UNVERIFIED.
+- The [implementation evidence](../planx-engine/docs/managed-integration-implementation-20260910.md)
+  records commands, exact scope, retained failures and remaining migration,
+  distribution, non-SQL recovery and full connector gates. Earlier evidence is
+  retained without extending its coverage to the revised managed workflow.
+
+## 3. A single structured Connection product model
+
+Use one tenant-scoped Connection referenced by supported Source, Sink and Lookup
+roles. Its shared metadata is identity, display name, connection kind and revision;
+the owning domain declares applicable address, database/service, authentication
+and option fields. HTTP, RabbitMQ and file resources do not acquire fictitious SQL
+database fields. Select supported, pinned implementations through the existing
+Catalog; do not add a second driver registry or arbitrary driver installation.
+
+Connection kind/protocol is stable after creation. Changing PostgreSQL to MySQL,
+for example, creates a new Connection with explicit rebinding and component/SQL/
+type validation. Do not silently change component IDs or reinterpret old config.
+Same-kind endpoint, database, principal, credential and other connection-parameter
+changes use section 7. A display-only label change or an exact no-op does not change
+runtime parameters or recovery identity; it must not stop work unnecessarily.
+
+Factories/resource owners declare allowed connection kinds, resource references
+and any recovery scope before resource I/O. Generic scheduling consumes that
+declaration without scanning business fields. A bound resolver rejects undeclared,
+wrong-tenant or incompatible resources. Driver validation, non-secret settings,
+credential resolution and version binding use one consistent immutable snapshot.
+
+Connection parameters belong to this resource; Source/processor/Sink config owns
+business operations. A node cannot override connection authentication or endpoint
+through raw config and bypass the shared lifecycle.
+
+External components without a declared managed-resource contract keep their
+existing protocol behavior; do not infer Connection support or inject secrets
+into opaque config. Supporting managed Connection use by an external component
+requires an explicit compatible declaration/adapter and regression evidence.
+Existing resource-free external fixtures remain usable. Declared authentication
+secret fields/headers must not be persisted inline through raw config/import as a
+bypass. If an external component lacks a supported secret-reference mechanism,
+report that management capability as unsupported rather than copying plaintext
+into a draft or silently transforming its opaque protocol. This does not remove
+its resource-free protocol regressions or authorize a new external secret RPC. Optional external
+operation support may be unknown; empty results are not evidence of support.
+
+## 4. User-managed credentials and the trusted management boundary
+
+Users enter supported database/service credentials through the UI. Creating a
+connection requires neither per-connection deployment configuration nor restart.
+Use explicit keep/replace/clear semantics. Blank or masked input never implicitly
+clears/replaces a secret; keep on creation is invalid. Validation errors are safe
+and leave the user's non-secret draft intact.
+
+Credential input stays in the local editor/request only as long as needed. Never
+put it in global draft/history persistence, PipelineSpec, ordinary metadata,
+execution snapshots, configuration exports, logs, URLs, analytics or GET responses.
+Read responses expose non-secret settings and configured-secret indicators.
+Permit secret-bearing mutation requests only through the trusted management
+entry used for control-plane operations, not by trusting a supplied tenantId.
+Domain endpoint/redirect rules must not transfer credentials to another authority.
+
+Ship encrypted local persistence with the form. Reuse local storage ownership:
+metadata, ciphertext and revision commit atomically; key material is outside the
+credential database and ordinary metadata. Use a standard authenticated-encryption
+primitive with unique nonces and authenticated tenant/resource/secret-field binding.
+Do not invent cryptography or a Vault service. Plaintext is resolved only inside the
+owning resource operation, never supplied to CEL or business records.
+
+Specify protected persistent key creation, restrictive file access, restart and
+separate key/database backup/restore. If ciphertext exists but its key is missing
+or wrong, fail closed; never generate a replacement key or report credentials as
+unset. Recovery of a backup requires its matching key and schema version. No
+automatic key rotation or user/role platform is introduced by this work.
+
+### Current local credential-store operation
+
+The implementation uses AES-256-GCM, random nonces and authenticated
+tenant/resource/secret-field binding. Metadata, ciphertext and the Connection
+revision commit in the same SQLite transaction. The key is a separate 32-byte
+file at `<canonical database path>.credentials.key`; production startup supplies
+the existing execution owner's canonical database path.
+
+Create the immediate key directory beforehand and keep it private to the Engine
+user. The key must be a regular, single-link file owned by that effective user,
+with mode 0600 or 0400. New keys use exclusive creation with mode 0600; file and
+directory are synced before SQLite commits the key-check sentinel. Symlink path
+components and key-file symlinks are not followed. The immediate directory cannot
+be group/other writable; trusted sticky temporary ancestors are treated separately.
+Unsafe existing permissions are rejected, not silently repaired.
+
+Normal restart authenticates the existing key against the versioned SQLite
+sentinel. Missing, wrong, corrupt or unsafe key material fails startup; retain
+the original database and key evidence. A failed initialization can retain a
+new key because filesystem and SQLite commits are not one transaction. A complete
+orphan key can be reused; an incomplete key requires explicit operator remediation,
+not automatic deletion/regeneration.
+
+Current initialization canonicalizes the managed-store parent path before safety
+checks and rejects an absent sentinel when managed resource rows already exist,
+including rows without secrets. These repairs close the former raw macOS path-alias
+and missing-sentinel blockers; they do not create or authorize a credential reset.
+
+For credential/configuration protection, retain a coherent SQLite snapshot and
+its matching key in separately protected backup material. Use closed handles or
+the SQLite backup mechanism; copying only a live main database file is not a
+coherent backup. With the current database intact, a lost key requires that same
+matching key, not a newly generated one. Do not replace current execution,
+run-intent, checkpoint or recovery state with an older whole database to repair
+credentials. The observed current-state restart test restored no old backup.
+
+Errors must remain generic and safe. Do not put plaintext credentials, DSNs,
+encryption keys or their bytes into diagnostics, exported config or test logs.
+
+Credential/configuration protection and matching-key restoration do not authorize
+rollback of the complete execution, run-intent or checkpoint store. Whole-state
+backup restoration and old-version compatibility are not requirements of this
+work. Necessary conversion of actual local configuration remains a one-time
+operation under the normal mutation rules; do not rewind delivery/recovery history
+or add a restore-generation subsystem for a hypothetical future workflow.
+
+At-rest encryption does not secure an exposed management API. Default operation
+is a trusted local management surface; restrict effective network exposure and
+validate the configured trusted Host/authority for the entire management HTTP
+entry, including read-only APIs. Mutating operations additionally enforce the
+trusted Origin/CSRF boundary. A loopback listener alone is not an HTTP authority
+check. Non-local use requires an explicit deployment with an existing authenticated
+TLS entry protecting both reads and mutations, and trusted tenant mapping; do not
+expose a direct bypass to the Engine. Trust forwarded authority/identity headers
+only from the configured protected entry, never arbitrary request headers. Container configuration
+must restrict the actual reachable host/network entry, not merely change the
+container's bind address. Do not claim hostile-user multi-tenancy based on a
+tenantId filter. No new Planx login/RBAC, proxy deployment or paid infrastructure
+is authorized; an unavailable protected remote entry blocks remote use, not local
+configuration.
+
+## 5. One-time migration, not two operating modes
+
+Current dsnEnv is an interim representation, not an established release contract.
+Migrate local resources once to the structured form, preserving tenant, IDs and
+pipeline references. Cover the actual postgres/sqlserver/mysql/oracle/opengauss/
+http/rabbitmq/file resources. Domain parsers preserve supported authentication,
+TLS, service/SID, endpoint and other options exactly; ambiguous or unsupported
+conversion requires explicit field completion, not guesses or dropped options.
+
+Inventory and protect existing local configuration and a restorable private backup.
+Use the same stop/change rules as ordinary updates. Each converted resource is an
+atomic metadata/ciphertext transition. A conversion failure retains the original
+data for completion and marks that resource not ready; unaffected resources keep
+working. An incomplete resource must not execute through a hidden old resolver.
+Only after every resource is converted, explicitly completed or deliberately
+retired may the obsolete editor/parser and migration-only input be removed.
+Migration-only data is not a permanent configuration mode or ordinary export.
+
+Any existing local checkpoints lacking the required recovery-contract binding cannot be
+certified by today's editable spec. Preserve them and require an evidenced,
+supported transition or an explicit new task/range; do not synthesize their history.
+Record whether actual connection semantics changed. A format-only migration must
+not silently reset checkpoints or claim a changed namespace is the same source.
+Do not erase user configurations, useful tests or evidence to finish migration.
+
+## 6. Saving drafts, explicit runs and durable binding
+
+Use the existing pipeline control plane. Make new and existing definition saves
+non-executing; retire the old create-and-run behavior with coordinated callers,
+embedded assets, examples and tests. Saving must not resolve credentials or contact
+resources. The authoritative tenant comes from the trusted request scope; reject a conflicting
+authoring tenant rather than silently rewriting it. Persist a bounded,
+tenant-scoped draft even when business configuration
+is incomplete; record validation results separately and never call it runnable.
+Preserve authored configuration/topology rather than silently removing invalid
+edges. Full domain/DAG/resource validation is required for a run, not a substitute
+for draft saving. There is still one authoring specification, not a draft runtime.
+
+Every accepted run binds an immutable non-secret saved specification revision,
+component identity/version and exact Connection revision vector. A deleted and
+recreated resource must not be mistaken for the unchanged prior revision. Persist that
+binding before starting external resource work; historical detail reads it rather
+than joining today's mutable definition. Compare expected revisions before
+acceptance. Changed configuration requires fresh evidence/confirmation, not
+silently running a different version.
+
+Use a client-generated request identity scoped by tenant for the run intent and
+a durable local association to its intent fingerprint and execution identity.
+The same identity and intent return the original outcome; reuse with a different
+intent is a conflict. Claim it atomically before any launch. A lost response can
+be queried or resubmitted with that same identity without another execution.
+A new identity means a genuinely new run, not an automatic retry. Rejections,
+interrupted acceptance and an unknown remote delivery remain distinguishable.
+
+Reuse the local Engine ownership and interrupted-execution reconciliation.
+A crash between durable acceptance and launching must not silently replay the
+request on restart. Keep the original interrupted result and its known evidence;
+do not infer no writes solely from an incomplete progress record.
+
+## 7. Stop before modifying runtime connection parameters
+
+Editing a form does not stop anything. On an explicit apply action, validate the
+candidate without I/O, use the revision on which the user's draft was based,
+and show affected work. Do not substitute today's freshly read revision for the
+draft's expected revision.
+The impact includes saved references AND actual admitted/running bindings,
+including executions whose editable definition changed or was deleted. It also
+includes independent test/discovery/preview/Lookup-preview/compatibility users,
+not just formal executions or the currently open editor.
+
+Use one lifecycle admission boundary for runs, resource operations and connection
+mutation. Under that boundary, compare the submitted expected revision BEFORE
+establishing a change barrier or stopping/cancelling any work. A stale request
+returns conflict with no operational side effects. A matching request can then
+establish the change barrier and obtain an authoritative impact snapshot.
+New references/starts/resolutions cannot cross it. Register all required resources
+as a consistent set before work; do not acquire one connection, perform I/O and
+only later discover another dependency. Do not hold a registry/store mutex while
+waiting for work that needs it to clean up.
+
+Lifecycle registration is not a resource budget. Independent probes, discovery,
+previews and compatibility operations must also enter finite aggregate admission,
+reusing the existing Engine budget/ownership facilities rather than a new quota or
+scheduler framework. Bound concurrent operations and their driver connections,
+intermediates and response allocations as well as each operation's row/time/byte
+limits. Reserve before opening resources; if budget or resource admission fails,
+release any partial reservations without I/O and return a clear capacity/conflict
+error. Do not create an unbounded waiting queue. Retain charges until actual
+operation/response completion and cleanup, not merely request cancellation.
+Uncertain or blocked cleanup continues to consume its bounded reservation.
+
+Stop affected queued/admitted/starting/running executions and cancel/wait for
+independent operations. Confirm actual termination and resource release before
+applying. A cancellation request, terminal UI status, timeout, zero InFlight or a
+Close call returning an error is not proof of release. Keep ownership until
+outstanding callbacks/cleanup really finish. Do not stop unrelated tenants or use
+global Shutdown as the implementation of a per-connection edit.
+
+Apply metadata/ciphertext/revision atomically after quiescence and expected-revision
+comparison. Serialize simultaneous edits; a stale editor cannot overwrite a newer
+connection. Every mutation route, import, migration and maintenance path follows
+this rule. A new use after release binds only the new revision.
+
+Failure or cancellation before commit retains the old connection. Already stopped
+tasks stay stopped until explicit action; do not automatically restore them.
+During an uncertain cleanup, reject the change and new conflicting use until
+ownership is established. If a client disconnects after commit, return/query the
+committed revision on reconnect; never report the server edit as rolled back.
+Process crashes use the existing exclusive Engine ownership plus atomic storage
+to recover old-or-new configuration; unknown prior deliveries stay unknown.
+
+All dependent evidence becomes stale when semantic parameters change. The UI
+checks resource/config revisions before treating old evidence as current; it does
+not rely solely on a notification arriving at the open browser. Restarting is
+explicit and does not launch tasks that were previously inactive.
+
+## 8. Recovery identity, exclusive writers and publication order
+
+Execution/configuration revision is an audit/evidence identity, not sufficient
+proof that a checkpoint is reusable. Resource/component owners supply the
+non-secret source namespace, authenticated principal and relevant read/delivery
+contract identity. Include source selection/schema/parameters, DAG processing
+semantics, dimension resource contract and required targets. Generic scheduling
+may compare opaque identities, never interpret SQL or business records.
+
+A pure secret rotation may keep recovery eligibility only when namespace,
+principal and the relevant read/delivery contract remain the same. A different
+username or unknown principal is not automatically equivalent. Unsupported
+identity checks fail closed. Do not include secret bytes in persisted identities
+or use a password hash as a recovery key.
+
+Unchanged, supported recovery identity is necessary but not sufficient for
+continuing at the last confirmed checkpoint. For every delivery after that
+checkpoint, account for all required targets. Any target that committed OR might
+have committed requires reconciliation or verified whole-path replay/idempotency
+conditions before resumption, even when the other targets definitely did not
+commit and there is no Unknown outcome. The same rule applies to a single target
+committed before the source ACK. Otherwise block resume and retain all evidence. Changed or uncertain identity blocks resume while retaining the old
+state. Do not automatically reset, copy or rewrite the checkpoint to make an edit
+work. A different source/target/transform requires an explicit supported transition
+or a separately configured new task/read range; no generic migration platform is
+promised. If only future records should reach a new target, state that cutover
+scope explicitly rather than claim it received historical rows.
+
+For any shared checkpoint scope (tenant, canonical pipeline, source node and
+checkpoint key), admit only one active writer. Reserve ownership before loading
+state or doing source I/O and keep it through ACKs and confirmed cleanup.
+Different request IDs do not bypass this rule. Reject a second conflicting start;
+do not queue/retry it or serialize unrelated tasks. A late callback from a released
+owner cannot save state. Independent runs need an explicitly independent scope,
+not a copy of an active checkpoint. The existing local single-Engine lock handles
+process ownership; this is not a distributed lease service.
+
+Within that owner, checkpoint progress is a monotonic, contiguous confirmation
+frontier, not the maximum completed key. Never advance past an earlier delivery
+whose required-target/source-confirmation conditions remain pending. Preserve the
+existing SQL cursor's rejection of out-of-order ACK and handling of duplicate ACK;
+the new ownership and recovery work must not weaken them. A recoverable mode that
+cannot maintain this rule must restrict itself to one outstanding delivery rather
+than skip a gap. Higher-position target commits before a lower delivery completes
+remain after-frontier delivery evidence for the replay gate above. Same-owner late
+ACK cannot regress or overwrite a newer frontier; released-owner writes remain
+forbidden.
+
+The SQL high-water-mark cursor requires more than an increasing integer primary
+key. In the final selected SQL Source result, the cursor must be non-NULL, stable
+and unique, with reads, confirmation positions and the resume predicate using the
+same strict total order. Preserve the current single signed-integer key/range and
+increasing-scan guards. A base-table primary key does not prove uniqueness after a
+join/view/query: two result rows with key 101 cannot safely resume using key > 101.
+Do not extend cursor eligibility to a selection that cannot establish these
+conditions; keep its ordinary bounded read available. No composite-cursor feature
+is introduced by this clarification.
+
+Its supported publication contract also guarantees that no record with a key at
+or below the confirmed position becomes newly visible later, and that eligible
+rows/keys are not retrospectively changed or deleted. Generated/autoincrement keys
+and a sorted sample do not prove this. For example, key 102 committed/confirmed
+before key 101 becomes visible would skip 101 on a later key > 102 read.
+
+Enable that recovery mode only for an explicit, supported source publication
+contract with the documented key/table/selection conditions. A connection test
+cannot establish a future commit-order guarantee. Without that guarantee, keep
+bounded table/view/query reads available but do not advertise safe cursor resume
+or silently enable it. Do not add an unrequested CDC/change-log system as a shortcut.
+Real acceptance includes delayed lower-key visibility, a static duplicated cursor
+in a joined/view result, and concurrent run attempts, not only sequential restart
+with a static fixture.
+
+A source ACK, persisted checkpoint, required target commit and local InFlight
+release remain different facts. Stop does not undo writes. Required targets do
+not share a transaction and BatchID is not a business idempotency key. Known partial commits and unknown
+prior commit/ACK outcomes both require the reconciliation/replay gate above;
+a new run ID or upsert name does not make replay safe. Reopened Lookup
+may read new dimensions, so neither its resource_version label nor a snapshot ID
+proves reproducible historical enrichment.
+
+### Approved continuation clarification, 2026-09-11
+
+Preserve records whose required targets have confirmed commit, including their
+original Lookup values. Completing their pending local source confirmation is
+not a request to run those records through current CEL/Lookup/Sink logic again.
+The owner-approved clarification is recorded in ADR-017. The initial bounded
+path retains one source-owned candidate and its prior checkpoint separately in
+the existing SQLite store, only after the entire builtin delivery committed,
+local confirmation failed, and workers/cleanup joined successfully. It must not
+advance the actual checkpoint at that point. A subsequent same-contract Run
+validates the actual source namespace/schema and completes that exact checkpoint
+before Source.Read or Sink.Write. Native Open may perform its normal query and
+metadata initialization; no delivery processing is authorized before confirmation.
+
+Absent evidence, partial/unknown commits, uncertain cleanup, changed identities,
+and a process crash before this post-cleanup evidence is persisted remain blocked.
+Do not infer a durable per-delivery receipt from aggregate execution counters or
+rewrite those counters as a successful old ACK. This bounded continuation adds
+no batch-payload journal, automatic retry loop, forced unlock or historical
+dimension reconstruction. Implementation and real acceptance status remain in
+the existing acceptance matrix, not implied by this approved contract.
+
+## 9. Implemented SQL roles and exact records
+
+A Source currently requires exactly one table or query. Keep guided table/view
+projection and advanced parameterized query. Quote identifiers in the domain and
+bind typed values; never interpolate parameters. A Sink requires a table.
+Insert omits unselected columns to preserve database defaults/generated values.
+Update requires selected, present, non-NULL keys and exactly one matching row.
+No implicit DDL, truncate, target clearing or retry.
+
+| Catalog ID | Source | Sink modes | Current safe Source preview |
+| --- | --- | --- | --- |
+| postgres | Table/view or query | insert, update, explicit-key upsert | Local tables and restricted projection views; real PostgreSQL 18.6 slice verified |
+| sqlserver | Table/view or query | insert, update | Local tables and restricted projection views; real 17.0.4065.4 slice verified |
+| mysql | Table/view or query | insert, update | Local tables and restricted projection views; real 8.4.8 slice verified |
+| oracle | Table/view or query, restricted types | Not implemented | Hook wired for restricted local objects; real 11.2.0.4.0 gate BLOCKED |
+| opengauss | Not implemented | insert, update | Not applicable |
+
+This is current scope, not certification of all database versions. PostgreSQL
+wire similarity or a database's native upsert does not establish Planx support.
+
+Preserve exact integers/Decimal, temporal kind/known precision, Binary and
+missing/NULL/empty/zero distinctions. Unsupported or lossy conversion fails,
+rather than using declared schema to justify coercion. Target compatibility uses
+the actual post-processor schema and retains per-value write checks. Unknown
+precision stays unknown. Keep row/value/batch/time limits, cancellation and
+bounded independent cleanup. A post-Scan limit is not proof of bounded driver
+wire allocation or process RSS.
+
+## 10. Views, Oracle and the full connector matrix
+
+Every supported SQL Source database, including PostgreSQL, SQL Server, MySQL and
+Oracle, must cover table/view discovery, object kind, typed field metadata,
+selection, independently bounded preview and real reads. Restricted view hooks
+are now wired, but only the scoped real gates above are verified. Unsupported/unsafe view
+dependencies, missing permission or unrepresentable selected types fail with
+specific safe diagnostics. Readable views do not imply writable Sink views or
+new Source/Sink roles. Advanced SQL preview remains a separate explicit capability.
+
+Oracle priority is Database 11g EE 11.2.0.4.0, 64-bit. An accepting version gate
+or CMG's .NET Jiahe implementation does not verify the pinned Go driver. Bring
+approved isolated authentication/service/SID, exact NUMBER/time, representative
+view and selected large-value probes forward alongside the common work.
+Do not create a hospital-specific runtime, infer a universal 12g split, or access
+clinical production data. Required business fields cannot simply be excluded to
+claim compatibility. Enable LOB/other new types only after exact, bounded behavior
+is evidenced. Binary-to-text is an explicit reusable encoding operation, not a
+default Oracle conversion or CMG's empty-text-to-NULL normalization.
+
+Lookup remains one auxiliary processor. Its current database access is PostgreSQL
+only, with exact/composite keys, explicit missing/multiple/collision policy,
+snapshot and bounded batched-query/TTL-cache modes, cancellation and tenant/resource
+isolation. Reuse presentation/operations only where declared; a table field does
+not create an absent DiscoverSchema/TestConnection hook.
+
+Retain the complete brief matrix: SQL Server -> Typed Records -> precise CEL ->
+PostgreSQL dimension Lookup -> Validate/Filter -> PostgreSQL -> source confirmation;
+also PostgreSQL/MySQL sources, SOAP/XML, HTTP JSON, RabbitMQ, CSV and the requested
+PostgreSQL/SQL Server/MySQL/openGauss/HTTP/RabbitMQ/CSV targets and genuine external
+regressions. Oracle and other unavailable real environments remain BLOCKED or
+UNVERIFIED; another database cannot pass their gates.
+
+## 11. Dependency order and acceptance
+
+Implement the minimal connected path, not a sequence of cosmetic-only screens:
+
+1. Shared resource declarations/snapshots, secure credential storage and trusted
+   entry; non-executing draft save, revision binding and durable run intent.
+2. Connection-scoped stop/update admission, exclusive recovery writers and
+   explicit recovery-eligibility rules; exercise a real shared-connection path.
+3. One-time migration and the connection-first workbench with shared exploration,
+   table/view capability descriptions and exact current-stage evidence.
+4. Real PostgreSQL/SQL Server/MySQL view and full delivery gates; run Oracle risk
+   probes as early as its approved environment permits, not after all UI work.
+5. Remaining full connector/target matrix, external regressions and reviewed
+   removal of replaced entrypoints/assets. No remote archival, push or release.
+
+Unit/double gates cover save-with-zero-external-resource-I/O, incomplete drafts, stale edits causing
+no stop/cancel side effects, known partial commits and single-target commit-before-ACK,
+revision and
+same/different request identities, start/start and start/edit/edit races, old
+execution references after edit/delete, independent operations, stop/cleanup
+failure, key loss/corruption/restore and secret-free responses/export/logs.
+Exercise independent-operation capacity, excess rejection and reservations
+retained during blocked cleanup. Credential/configuration protection is not
+evidence of supported rollback of execution or delivery state.
+Reject untrusted Host on read APIs as well as mutations; cover trusted-entry
+forwarded-header boundaries. Preserve contiguous progress when a higher batch
+finishes first and a lower one remains pending at crash, including duplicate and
+late same-owner ACK.
+Include crash-before/after acceptance and connection commit, late callbacks,
+credential/principal/source/target/processing changes, and preserved Unknown
+delivery states. Real database gates cover precision, view projections, bounds,
+cancellation, commit visibility, source confirmation and independent reconciliation.
+
+Update the owning canonical documents and existing ADR-017/index for affected
+ADR-010/013 clauses. Keep original decisions, original brief and useful evidence;
+do not create another spec per helper or silently rewrite history. Mirror updates
+use only the existing synchronization script. Review closure means the design
+has no outstanding review findings, not that this remaining implementation is done.

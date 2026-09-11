@@ -1,10 +1,23 @@
 # ADR-010: ConfigSchema
 
-**Status:** ACCEPTED
+**Status:** ACCEPTED; selected clauses clarified/amended by ADR-017 (2026-09-09)
 **Date:** 2026-06-27
 **Deciders:** Runtime Protocol Architect
 
 ---
+
+## Current scope under ADR-017
+
+Keep the ConfigSchema protocol, nesting and SECRET field type. For the approved
+builtin path, configuration/draft checks are non-I/O; explicit bounded connection
+and resource operations are separate. Authentication secrets use managed Connection
+storage rather than plaintext PipelineSpec, export or persisted draft fields.
+Do not infer live probing from validation or weaken the genuine external protocol
+without an explicit compatible consumer change and regression evidence.
+
+See [ADR-017](017-builtin-typed-data-integration.md) and the current
+[database integration design](../db-connectors-design.md). The original decision
+below is retained as historical context, not a conflicting implementation recipe.
 
 ## Context
 

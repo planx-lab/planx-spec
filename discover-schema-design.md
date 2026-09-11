@@ -1,319 +1,153 @@
-# DiscoverSchema — Detailed Design Spec
-
-**Status:** Draft for implementation
-**Date:** 2026-07-03
-**ADR:** [ADR-013](adr/013-discover-schema-rpc.md)
-**Scope:** Full-stack feature: proto + SDK + engine + DB plugins + Designer
-
----
-
-## 1. Overview
-
-Replace the raw SQL `query` config field on DB Source components with **guided schema discovery**: the user fills connection info → discovers tables → picks a table → discovers columns → selects columns. The Source builds `SELECT {cols} FROM {table}` internally. No raw SQL exposed to the user.
-
-**Affected repos:** planx-proto, planx-sdk-go, planx-engine, planx-plugin-postgres, planx-plugin-sqlserver, planx-designer.
-
----
-
-## 2. Proto Changes (`planx-proto/v4/plugin.proto`)
-
-Add to `PluginService`:
-```proto
-rpc DiscoverSchema(DiscoverSchemaRequest) returns (DiscoverSchemaResponse) {}
-```
-
-New messages (in plugin.proto or a new schema_discovery.proto):
-```proto
-message DiscoverSchemaRequest {
-    string component_id = 1;
-    bytes config = 2;
-}
-
-message DiscoverSchemaResponse {
-    repeated TableInfo tables = 1;
-    repeated ColumnInfo columns = 2;
-}
-
-message TableInfo {
-    string schema = 1;
-    string name = 2;
-}
-
-message ColumnInfo {
-    string name = 1;
-    string type = 2;
-    bool nullable = 3;
-}
-```
-
-Regenerate Go code via `buf generate`.
-
----
-
-## 3. SDK Changes (`planx-sdk-go`)
-
-### 3.1 Optional interface
-```go
-// sdk/schema_discoverer.go
-package sdk
-
-import "context"
-
-// SchemaDiscoverer is an OPTIONAL interface for components that support
-// schema discovery (DB sources). Non-DB sources do not implement it.
-type SchemaDiscoverer interface {
-    DiscoverSchema(ctx context.Context, config []byte) (*SchemaDiscovery, error)
-}
-
-type SchemaDiscovery struct {
-    Tables  []TableInfo
-    Columns []ColumnInfo
-}
-
-type TableInfo struct {
-    Schema string
-    Name   string
-}
-
-type ColumnInfo struct {
-    Name     string
-    Type     string
-    Nullable bool
-}
-```
-
-### 3.2 ComponentRegistration gains optional Discoverer
-```go
-// internal/runtime/plugin.go — ComponentRegistration adds:
-Discover func(ctx context.Context, config []byte) (*SchemaDiscovery, error)
-```
-
-### 3.3 PluginServer DiscoverSchema handler
-```go
-// internal/runtime/plugin_service.go
-func (s *PluginServer) DiscoverSchema(ctx context.Context, req *pb.DiscoverSchemaRequest) (*pb.DiscoverSchemaResponse, error) {
-    comp, ok := s.components[req.GetComponentId()]
-    if !ok {
-        return nil, status.Errorf(codes.NotFound, "unknown component %q", req.GetComponentId())
-    }
-    if comp.Discover == nil {
-        return &pb.DiscoverSchemaResponse{}, nil // optional — empty response
-    }
-    disc, err := comp.Discover(ctx, req.GetConfig())
-    if err != nil {
-        return nil, status.Errorf(codes.Internal, "discover: %v", err)
-    }
-    return toProtoResponse(disc), nil
-}
-```
-
-### 3.4 Public API: `sdk.ComponentSpec` gains optional `DiscoverSchema`
-```go
-type ComponentSpec struct {
-    // ... existing fields ...
-    DiscoverSchema func(ctx context.Context, config []byte) (*SchemaDiscovery, error) // optional
-}
-```
-
-### 3.5 `UnimplementedPluginServiceServer` default
-The generated `UnimplementedPluginServiceServer.DiscoverSchema` returns `Unimplemented` by default. Override it on `PluginServer` (which embeds the unimplemented server but overrides all methods).
-
----
-
-## 4. Engine Changes (`planx-engine`)
-
-### 4.1 API endpoint
-`POST /plugins/discover-schema`:
-```json
-{"pluginId": "postgres", "componentId": "source", "config": {"host":"...", "password":"...", "table":"public.users_src"}}
-```
-
-Response: `{"tables": [...], "columns": [...]}`
-
-### 4.2 Handler (`internal/api/handler.go`)
-```go
-func (h *PipelineHandler) DiscoverPluginSchema(w http.ResponseWriter, r *http.Request) {
-    var req struct {
-        PluginID    string          `json:"pluginId"`
-        ComponentID string          `json:"componentId"`
-        Config      map[string]any  `json:"config"`
-    }
-    // decode...
-    desc, ok := h.reg.Get(req.PluginID)
-    // spawn plugin process via pool or Manager
-    // dial → PluginServiceClient.DiscoverSchema(ctx, &pb.DiscoverSchemaRequest{
-    //     ComponentId: req.ComponentID,
-    //     Config:      configBytes,
-    // })
-    // kill process
-    // return response JSON
-}
-```
-
-Route: `mux.HandleFunc("/plugins/discover-schema", handler.DiscoverPluginSchema)` in server.go.
-
-### 4.3 Spawn-kill pattern
-Same as the existing `ValidatePluginConfig` handler (Plan 3 Task 7): `pool.Acquire` → `grpc.NewClient` → `PluginServiceClient.DiscoverSchema` → `pool.Release`. Reuse the pattern.
-
----
-
-## 5. DB Plugin Changes (postgres + sqlserver)
-
-### 5.1 Implement SchemaDiscoverer
-
-Both connectors add a `DiscoverSchema` function on their Source (it reads from the DB):
-
-```go
-// internal/source/discover.go
-func (s *Source) DiscoverSchema(ctx context.Context, config []byte) (*sdk.SchemaDiscovery, error) {
-    var cfg Config
-    json.Unmarshal(config, &cfg)
-    // applyDefaults, buildDSN, connect (same as Init but temporary)
-    db := connect(cfg)  // pgxpool / sql.Open
-    defer db.Close()
-
-    if cfg.Table == "" {
-        // Phase 1: list tables
-        return discoverTables(ctx, db)
-    }
-    // Phase 2: list columns of cfg.Table
-    return discoverColumns(ctx, db, cfg.Table)
-}
-```
-
-### 5.2 information_schema queries
-
-**Tables (both PG + MSSQL):**
-```sql
-SELECT table_schema, table_name
-FROM information_schema.tables
-WHERE table_schema NOT IN ('pg_catalog', 'information_schema', 'sys', 'INFORMATION_SCHEMA')
-  AND table_type = 'BASE TABLE'
-ORDER BY table_schema, table_name
-```
-
-**Columns (both PG + MSSQL):**
-```sql
-SELECT column_name, data_type, is_nullable
-FROM information_schema.columns
-WHERE table_schema = $1 AND table_name = $2
-ORDER BY ordinal_position
-```
-
-Parse `schema.name` from `cfg.Table` (e.g. `public.users_src` → schema=`public`, name=`users_src`).
-
-### 5.3 ConfigSchema change
-
-Replace in `cmd/plugin/main.go`:
-```go
-// REMOVE:
-sdk.StringField("query", sdk.Required(), sdk.WithExample("SELECT * FROM users"), ...)
-
-// ADD:
-sdk.StringField("table", sdk.Required(), sdk.WithDescription("Source table (schema.table, e.g. public.users_src)")),
-sdk.StringField("columns", sdk.WithDescription("Columns to read (comma-separated; empty = all)")),
-```
-
-### 5.4 Source Init change
-
-```go
-func (s *Source) Init(ctx context.Context, cfg []byte) error {
-    // ... parse config ...
-    cols := s.cfg.Columns
-    if cols == "" { cols = "*" }
-    query := fmt.Sprintf("SELECT %s FROM %s", cols, s.cfg.Table)
-    // ... connect, execute query, cursor ...
-}
-```
-
-### 5.5 ComponentSpec wiring (main.go)
-
-```go
-{
-    ID: "source", Kind: sdk.KindSource, DisplayName: "PostgreSQL Source", Source: source.New,
-    DiscoverSchema: source.New().DiscoverSchema,  // ← wire the discoverer
-    ConfigSchema: sdk.Schema(
-        sdk.StringField("host", sdk.Required(), ...),
-        // ... connection fields ...
-        sdk.StringField("table", sdk.Required(), ...),
-        sdk.StringField("columns", sdk.WithDescription("...")),
-    ),
-}
-```
-
----
-
-## 6. Designer Changes (`planx-designer`)
-
-### 6.1 API function (`src/api/controlPlane.ts`)
-```typescript
-export async function discoverSchema(
-    pluginId: string, componentId: string, config: Record<string, unknown>
-): Promise<{ tables: TableInfo[]; columns: ColumnInfo[] }> {
-    return api.post('/plugins/discover-schema', { pluginId, componentId, config });
-}
-```
-
-### 6.2 Types (`src/types/plugin.ts`)
-```typescript
-export interface TableInfo { schema: string; name: string; }
-export interface ColumnInfo { name: string; type: string; nullable: boolean; }
-```
-
-### 6.3 SchemaForm convention: `table` → dropdown, `columns` → checkbox group
-
-In `SchemaForm.tsx`, when `field.name === 'table'`:
-- Render a dropdown populated from a `tables` prop (passed from ConfigPanel's discovery state)
-- Include a "Discover Tables" button that triggers `discoverSchema(connectionConfig)`
-
-When `field.name === 'columns'`:
-- Render a checkbox group populated from a `columns` prop
-- All checked by default
-- Value = comma-separated checked column names
-
-### 6.4 ConfigPanel enhancement
-- Track discovery state: `{ tables: [], columns: [], loading: false }`
-- When the user clicks "Discover Tables": call `discoverSchema(pluginId, componentId, currentConfig)` → populate tables dropdown
-- When the user selects a table: auto-call `discoverSchema` with `{...config, table}` → populate column checkboxes
-
----
-
-## 7. Testing Strategy
-
-### Unit (no real DB)
-- SDK: PluginServer DiscoverSchema dispatch — SchemaDiscoverer type-assert, empty response for non-implementer
-- Plugin: `discoverTables` + `discoverColumns` via fake querier seam (same seam as Source ReadBatch tests)
-- Engine: handler forwards correctly, spawn-kill pattern
-- Designer: discoverSchema API mock, table dropdown renders, column checkbox toggles
-
-### E2E (real DB)
-- PG: discover tables (expect `users_src` etc.), discover columns (expect id/name/score/...), run pipeline with table+columns config
-- MSSQL: same
-- Verify: no raw SQL in config; Source builds correct SELECT; data flows end-to-end
-
----
-
-## 8. Implementation Ordering
-
-```
-1. Proto: add DiscoverSchema RPC + messages → buf generate → push
-2. SDK: SchemaDiscoverer interface + PluginServer dispatch + ComponentSpec.DiscoverSchema → push
-3. Engine: POST /plugins/discover-schema endpoint + handler → push
-4. PG plugin: implement DiscoverSchema + change config (query→table+columns) + Init → e2e
-5. MSSQL plugin: same → e2e
-6. Designer: discoverSchema API + table dropdown + column checkboxes → e2e
-```
-
-Each layer depends on the one below (proto→SDK→engine→plugin→designer). Each produces testable software independently.
-
----
-
-## 9. Open Questions (resolved)
-
-| Q | Decision |
-|---|----------|
-| Column selection | Checkbox group, all selected by default, user can toggle any subset (all/one/multiple) |
-| Table qualification | `schema.table` format (e.g. `public.users_src`) — Source parses it for information_schema query |
-| `columns` empty value | `""` → Source uses `SELECT *` |
-| Views | Filter `table_type = 'BASE TABLE'` (no views in v1) |
-| Non-DB sources | DiscoverSchema returns empty `{tables:[], columns:[]}` — Designer hides the dropdown |
+# Data Exploration and Safe Preview
+
+Status: current contract, implementation and scoped real evidence, 2026-09-10.
+Authority: [ADR-017](adr/017-builtin-typed-data-integration.md).
+Related: [database integration](db-connectors-design.md) and
+[unified workbench](unified-ui-design.md).
+
+## 1. Distinct operations
+
+| Operation | Establishes | Does not establish |
+| --- | --- | --- |
+| Catalog discovery | Registered identity, roles and configuration description | Resource reachability |
+| Connection test | Explicit bounded connection probe | Business-read safety, write permissions or delivery |
+| Schema discovery | Objects and field metadata | Successful sample execution or exact delivery |
+| Source preview | An explicit bounded typed sample in a supported mode | Full-source validity, ACK or checkpoint advancement |
+| Processed preview | The sample after supported real processors | Target writes or a persistent execution |
+| Target compatibility | Conservative compatibility of actual input schema | Successful target commit or recoverability |
+
+Builtin discovery calls the registered Factory's DiscoverSchema operation through
+the existing API and tenant-scoped component context. It does not spawn an
+official plugin process or use loopback RPC. Genuine external components retain
+the existing protocol/SDK discovery path.
+
+The existing `/api/plugins/discover-schema` route is retained. Do not add a
+parallel database discovery API solely to rename this user workflow.
+
+## 2. Existing SQL exploration
+
+The SQL domain accepts connection configuration with no table to list objects;
+a selected table/view requests its columns. It supports metadata for the
+implemented database roles, with driver-specific catalog queries. Discovery
+does not execute arbitrary user SQL.
+
+PostgreSQL, SQL Server and MySQL object queries include base tables and views.
+Oracle uses its own catalog and compatibility checks. Do not reinstate the old
+base-table-only discovery query or assume ANSI metadata works on every driver.
+
+TableInfo now adds kind to schema/name through the existing protocol and API;
+TABLE and VIEW are distinguished in the managed UI. Empty or unknown kinds from
+external components remain unknown, not silently TABLE. ColumnInfo still exposes
+name/type/nullable rather than a complete public typed schema. Source previews
+carry an actual public Batch schema with supported exact type and precision.
+
+The SQL domain bounds native metadata work at 10,000 objects, 4,096 columns,
+1 MiB and 10 seconds. Those bounds do not establish full driver allocation or
+RSS behavior. Native SQL Server/MySQL object-kind and field discovery have new
+real HTTP evidence. The managed UI now consumes the canonical Connection-list
+envelope; a complete UI-created live delivery remains a separate acceptance gate
+and is not inferred from metadata tests.
+
+## 3. Safe samples
+
+SQL preview hooks are now wired for PostgreSQL, SQL Server, MySQL and Oracle.
+Supported scope is restricted local tables and vetted projection/rename views,
+not arbitrary SELECT execution. PostgreSQL inspects native parse-tree permissions
+and dependencies. The other domains apply their restricted native-object/view
+policies; unsupported functions, joins, external dependencies and unsafe object
+forms are rejected rather than sampled optimistically. These hooks do not make
+procedures, foreign/linked reads or arbitrary query preview safe.
+
+Real evidence covers PostgreSQL 18.6 projection-view Preview and SQL Server
+17.0.4065.4/MySQL 8.4.8 table/view discovery and Preview. Each bounded sample
+preserved large Int64, exact Decimal and NULL/empty distinctions. Oracle's hook
+is implemented but its 11.2.0.4.0 real compatibility gate remains BLOCKED. A hook,
+version gate or double is not equivalent to that real evidence.
+
+Preview must be explicitly invoked, independently bounded and cancellable.
+Current API limits are at most 100 rows, 1 MiB of successful response data and
+10 seconds; hooks must also bound reads and intermediates. A response limit
+alone does not bound driver materialization or process RSS. Independent operations
+also share finite aggregate Engine admission for concurrency and owned resources,
+including driver connections, intermediates and response allocations. Reserve
+before I/O, reject excess work without an unbounded queue, and retain the charge
+through actual completion and cleanup. Cancellation is not budget release.
+
+A missing or unsupported hook is not permission to call generic Open, create a
+real execution, consume messages, ACK a source, advance a checkpoint or write a
+target. Never produce synthetic values or successful empty results to conceal
+unsupported operations, sensitive output or failures.
+
+View discovery and bounded view sampling are required for every supported SQL
+Source database, including PostgreSQL, SQL Server, MySQL and Oracle. The narrow
+real samples above do not close all view permission, type, cancellation, bounds
+or version cases. Keep those cases and the full-read delivery gate in the final
+matrix; unavailable evidence remains explicitly unverified.
+
+Define the supported view/object and permission scope explicitly. Denied access,
+unsupported types or unsafe object dependencies fail with a clear reason rather
+than synthetic rows or implicit conversion. View readability does not imply
+view writability; Sink capabilities and acceptance are separate.
+
+Arbitrary SQL sampling remains a distinct operation with explicit safety and
+resource requirements; the word SELECT alone is not proof. An unsupported
+preview must not prevent draft editing/saving and applicable static validation,
+but unavailable data/compatibility evidence remains unverified. No database
+operation is authorized merely by opening a page or choosing a step.
+
+## 4. One exploration workflow
+
+Select/reuse a Connection, explore supported objects and fields, then carry that
+selection into Source configuration. Default to guided table/view selection;
+preserve advanced parameterized SQL. Configuration is validated by its domain.
+
+Source, Sink and Lookup reuse presentation where their actual capabilities
+permit it. Lookup currently has PostgreSQL-only access and no own
+DiscoverSchema/TestConnection hook; a field named table must not invent either
+operation. Do not build an Oracle-only explorer or duplicate connection logic.
+
+Preview and target compatibility operate on the current processing path. Keep
+raw Source metadata separate from Mapping/CEL/Lookup output; do not check a
+processed Sink against stale raw Source columns.
+
+## 5. UI state and errors
+
+Discovery evidence is scoped to tenant, component, connection identity/version
+and relevant configuration. Register all declared connections, including Lookup,
+under the same admission/change boundary as formal execution before resource I/O.
+Keep use ownership through actual completion and cleanup; these independent
+operations cannot disappear from an impact set merely because they have no
+persistent execution ID. Cancellation alone is not release.
+
+Connection mutation follows the database design's stop-before-change contract;
+invalidating a cache is not permission for a hot edit. After change, invalidate
+evidence for all dependent tasks, not only the open editor. Revision comparison
+must reject stale evidence even if a browser missed an invalidation notification.
+Changing other relevant inputs invalidates evidence, not the user's entire draft. Old asynchronous responses cannot overwrite the
+current object or field list. Cancellation and failure cannot leave old results
+presented as current success.
+
+Unsupported, empty, failed and unknown are different outcomes. Older external
+operation support may be unknown; an empty optional protocol response must not
+be interpreted as verified support or an empty database. Preserve the external
+wire path and require explicit capability evidence before offering the action. Keep metadata
+errors visible and safe; do not leak DSNs, secrets or business rows. The managed
+UI now tracks resource runtime revisions for dependent evidence and consumes the
+canonical `{connections: [...]}` Connection-list envelope. Remaining late-save
+acceptance and earlier request-order and capability requirements remain mandatory.
+
+## 6. Acceptance and historical replacement
+
+Retain unit/double coverage for dispatch, errors, exact types and cancellation.
+Cover concurrent independent operations reaching capacity, explicit excess
+rejection, and charges retained while cancellation cleanup remains blocked.
+Real database evidence is required for metadata compatibility, safe reads and
+end-to-end delivery. The current [evidence report](../planx-engine/docs/managed-integration-implementation-20260910.md)
+records actual commands, restricted real table/view samples, the positive full
+SQL Server chain and remaining failures. A documentation update is not a gate.
+
+The July plan to recreate RPCs, rebuild retired official plugins, remove query
+mode and copy unsafe SELECT construction is obsolete and has been removed.
+Existing external DiscoverSchema protocol support is retained. The additive
+TableInfo.kind field uses the same RPC and generated protocol artifacts; it does
+not create another discovery path or certify unsupported external hooks.

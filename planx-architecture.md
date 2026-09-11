@@ -2,7 +2,9 @@
 
 ## 0. Purpose
 
-Planx 4.0 is a **high-performance, multi-tenant, plugin-first iPaaS**.
+Planx 4.0 is a **high-performance, multi-tenant data integration platform with builtin official components and external extensions**.
+
+The current approved direction is [ADR-017](adr/017-builtin-typed-data-integration.md). Historical process-only and opaque-only provisions are superseded explicitly by that decision.
 
 This document defines the **non-negotiable architectural truths** of Planx.
 Any implementation, human or AI-generated, MUST comply.
@@ -11,25 +13,28 @@ Any implementation, human or AI-generated, MUST comply.
 
 ## 1. Core Architecture Principles
 
-1. **Plugin-First**
-   - All data ingress, egress, and transformation logic lives in plugins.
-   - The engine is generic and domain-agnostic.
+1. **Component-Based**
+   - Official integrations and record processing live in trusted Engine builtin domains.
+   - One Catalog, Resolver and DAG Runtime serve builtin and genuine external components.
+   - The generic Executor is domain-agnostic.
 
-2. **Process Isolation**
-   - Every plugin runs as an independent OS process.
-   - No in-process plugins. No shared memory.
+2. **Explicit Execution Boundary**
+   - External plugins use independent OS processes and the SDK protocol.
+   - Builtin components are statically registered and directly called, without processes or loopback RPC.
+   - Official builtin capabilities have no duplicate external implementation.
 
 3. **SDK-Managed Runtime**
    - Plugins do NOT implement gRPC, sessions, concurrency, or flow control.
-   - All runtime complexity lives in SDKs.
+   - External sessions and protocol flow control live in SDKs; Engine owns its DAG and builtin lifecycle.
 
 4. **Batch-Only Transport**
    - All data moves as `Batch`.
    - No single-record APIs.
 
-5. **Zero-Copy Payload**
-   - Payload is opaque `[]byte`.
-   - Engine never parses payloads.
+5. **Typed Business Data**
+   - Schema, Typed Records and Batch preserve exact numeric, time and presence semantics.
+   - Encoding occurs at external boundaries; scheduling does not interpret fields.
+   - Execution identity, source confirmation and memory ownership are separate contracts.
 
 6. **Multi-Tenant by Default**
    - A single plugin process may serve multiple tenants concurrently.
@@ -48,9 +53,11 @@ Responsibilities:
 - YAML / TOML pipeline parsing
 
 MUST NOT:
-- Import plugin code
-- Parse payloads
-- Contain business logic
+- Import external plugin implementations or SDK internal packages
+- Hardcode component algorithms in the generic Executor
+- Mix source acknowledgment, target commit and local resource release
+
+Trusted builtin business logic resides in Engine domain packages. The public SDK data contract may be imported. CEL and Lookup follow ADR-017 and the approved brief.
 
 ---
 
@@ -63,7 +70,7 @@ Responsibilities:
 - Batch packing / unpacking
 - Observability (metrics, logs, tracing)
 
-SDK is the **only runtime authority**.
+SDK is the **external plugin runtime authority**. It also owns the public transport-independent typed-data contract, without database drivers or Engine component algorithms.
 
 ---
 
@@ -83,69 +90,52 @@ Plugins MUST NOT:
 
 ---
 
-## 3. Connector Model (FROZEN)
+## 3. Connector Model
 
-Planx 4.0 introduces a **three-layer Connector model**:
+A connector is a logical Catalog grouping, not a requirement for a repository
+or an OS process. A pipeline selects a component using the existing pair
+`plugin_id` and `component_id`, for example `postgres` and `source`.
 
-### Layer 1 — Connector (Repo)
+### 3.1 Official builtin connectors
 
-A **Connector** is a logical grouping named after the external system it integrates with:
+Official implementations live in Engine domain packages. Their descriptors
+and factories register in the single Catalog and execute through direct calls.
+Source and Sink components for the same database share the SQL domain where
+appropriate. Drivers, SQL dialects and type conversion do not enter the generic
+Executor.
 
-```
-mysql, postgres, kafka, http, file, redis, s3, opensearch, ...
-```
+There is no separate official external implementation, per-database runtime,
+loopback RPC or required `planx-plugin-{database}` repository.
 
-Repository naming: `planx-plugin-{connector}`
+### 3.2 Genuine external connectors
 
-A connector repo ships **one self-describing binary** that may contain multiple
-components (source/sink/processor). There are no YAML manifests — the binary
-describes itself via the `Discover` RPC (ADR-008); `manifests/` is on every
-`repo.lock` FORBIDDEN list.
+An external connector uses the existing SDK, template and protocol. Its
+`planx-plugin-{connector}` repository ships one self-describing binary containing
+one or more Source, Processor or Sink components. The binary exposes
+PluginDescriptor and ComponentDescriptor through Discover (ADR-008/009).
+Do not split it into one process artifact per component or add YAML manifests.
+SDK retains external session and protocol runtime ownership.
 
-```
-planx-plugin-mysql/
-├── cmd/plugin/main.go          # single entry point; declares all components via sdk.Serve
-├── internal/{source,sink}/     # one package per component; SPI implementations
-├── go.mod / repo.lock / AGENTS.md / README.md
-```
+### 3.3 Capabilities and connection resources
 
-A connector does NOT have to implement all capabilities. Example:
+The UI consumes the same Catalog for builtin and external work. A connector
+need not implement every role or optional operation. Configuration validity,
+connection health, metadata discovery, target compatibility and verified
+delivery are distinct; names or badges do not prove support.
 
-| Connector | Source | Sink | Processor |
-|-----------|--------|------|-----------|
-| mysql | ✅ | ✅ | ✗ |
-| http | ✗ | ✅ | ✗ |
-| transform | ✗ | ✗ | ✅ |
-| postgres | ✅ (Alpha) | ✗ (future) | ✗ |
+Connection resources are tenant-scoped references reused by supported Source,
+Sink and Lookup roles. Lookup is auxiliary, not a second main Source.
 
-### Layer 2 — Plugin (Runtime)
-
-A **Plugin** is a single executable registry entry. Named `{connector}-{kind}`:
-
-```
-mysql-source
-mysql-sink
-http-sink
-transform
-```
-
-Each plugin binary is spawned, called via `Discover`, and its self-description
-(`PluginDescriptor` + `ComponentDescriptor`s) is cached by the Registry
-(ADR-008). The Registry stores plugins individually.
-
-### Layer 3 — Connector Capability (UI)
-
-```
-connector: mysql
-capabilities: [source, sink]
-```
-
-**Designer** and **Marketplace** display Connectors with capability badges.
-**Runtime** executes Plugins.
+Current SQL scope is in [db-connectors-design.md](db-connectors-design.md);
+verification is in the [acceptance matrix](plans/2026-09-08-builtin-acceptance-matrix.md).
+The [repository layout](planx-repo-layout.lock) records retained repositories and
+completed local retirement. A marketplace is not part of this scope.
 
 ---
 
-## 4. Plugin Discovery Model
+## 4. Component Catalog and External Discovery
+
+Builtin descriptions and factories are registered locally without opening resources. External Discovery adds descriptors to the same Catalog. Duplicate identities are rejected; availability, configuration validity, connection health and execution status are distinct.
 
 Planx 4.0 uses a **Self-Describing Plugin Model** (ADR-008).
 
@@ -164,14 +154,14 @@ Planx 4.0 uses a **Self-Describing Plugin Model** (ADR-008).
 
 - Plugins MAY be written in Go, Rust, or Python.
 - SDKs provide identical semantics across languages.
-- gRPC protocol is the only contract.
+- gRPC is the external extension boundary; builtin uses the public typed contract directly.
 
 ---
 
 ## 6. Architectural Non-Goals
 
 - No dynamic linking (`.so`, `dlopen`)
-- No in-process plugins
+- No dynamically loaded or unreviewed third-party in-process code
 - No implicit discovery
 - No engine-specific plugin assumptions
 

@@ -14,18 +14,21 @@ This directory contains Architecture Decision Records (ADRs) for Planx 4.0.
 | [006](006-stage5b-runtime-architecture.md) | Stage 5B Runtime Architecture Freeze | ACCEPTED |
 | [007](007-edge-channel-contract.md) | Edge Channel Contract | ACCEPTED |
 | [008](008-plugin-discovery-protocol.md) | Plugin Discovery Protocol | ACCEPTED |
-| [009](009-component-model.md) | Component Model & PipelineSpec Reference | ACCEPTED |
-| [010](010-config-schema.md) | ConfigSchema | ACCEPTED |
+| [009](009-component-model.md) | Component Model & PipelineSpec Reference | ACCEPTED; selected clauses amended by ADR-017 |
+| [010](010-config-schema.md) | ConfigSchema | ACCEPTED; selected clauses amended by ADR-017 |
 | [011](011-capabilities-visibility-documentation.md) | Capabilities, Visibility & Documentation | ACCEPTED |
 | [012](012-component-reference-runtime-node.md) | Component Reference in RuntimeNode | ACCEPTED |
-| [013](013-discover-schema-rpc.md) | DiscoverSchema RPC (table/column discovery) | ACCEPTED |
+| [013](013-discover-schema-rpc.md) | DiscoverSchema RPC (table/column discovery) | ACCEPTED; selected clauses amended by ADR-017 |
 | [014](014-rust-plugin-language-not-engine-rewrite.md) | Rust as Plugin Language, Not Engine Rewrite | ACCEPTED |
-| [015](015-runtime-modes-external-grpc-not-universal-dataplane.md) | Runtime Modes: External gRPC, Not Universal Dataplane | ACCEPTED |
-| [016](016-multi-sink-completion-ack.md) | Multi-Sink Fan-Out Completion, ACK, and InFlight Semantics | ACCEPTED |
+| [015](015-runtime-modes-external-grpc-not-universal-dataplane.md) | Runtime Modes: External gRPC, Not Universal Dataplane | SUPERSEDED by ADR-017 |
+| [016](016-multi-sink-completion-ack.md) | Multi-Sink Fan-Out Completion, ACK, and InFlight Semantics | ACCEPTED; delivery amended by ADR-017 |
+| [017](017-builtin-typed-data-integration.md) | Builtin-only official integration and typed delivery | ACCEPTED |
 
 ## Reading Order
 
 For implementers, read in this order:
+
+Read **ADR-017 first** for the current approved integration scope and precise supersessions. Older accepted ADRs retain only provisions not superseded there. Implementation status belongs in the M0-M7 evidence matrix, not in historical stage labels.
 
 1. **ADR-001** — Why DAG? What topologies are supported?
 2. **ADR-004** — How does the runtime execute? (execution, parallelism, delivery, failure, tenant, backpressure, ordering)
@@ -34,7 +37,7 @@ For implementers, read in this order:
 5. **ADR-007** — Edge channel element type, capacity, ownership — **read before writing any edge-channel code**
 6. **ADR-008..013** — Plugin Discovery Protocol (self-describing plugins, Component model, ConfigSchema, Capabilities/Visibility/Documentation, Component reference propagation, DiscoverSchema) — **read before implementing the plugin protocol**
 7. **ADR-014** — Rust is a future plugin language; the engine stays Go
-8. **ADR-015** — Runtime modes (EXTERNAL_GRPC is the only implemented mode)
+8. **ADR-015** — Historical runtime modes; superseded by ADR-017
 9. **ADR-016** — Multi-Sink fan-out: completion ledger, ACK, InFlight (extends ADR-005 §4 + ADR-006 §5) — **read before relaxing Sink cardinality**
 
 ## Status Legend

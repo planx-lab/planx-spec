@@ -1,12 +1,27 @@
 # ADR-013: DiscoverSchema RPC — Guided Source Schema Discovery
 
-**Status:** ACCEPTED
+**Status:** ACCEPTED; selected clauses clarified/amended by ADR-017 (2026-09-09)
 **Date:** 2026-07-03
 **Deciders:** Runtime Protocol Architect
 **Touches frozen protocol:** YES — extends ADR-008 PluginService lifecycle
 **Supersedes:** None (extends ADR-008)
 
 ---
+
+## Current scope under ADR-017
+
+Keep the optional external DiscoverSchema protocol and its existing route. For
+builtin, direct domain hooks replace per-call official plugin processes. Keep
+both guided table/view projection and advanced parameterized query mode. Domain
+quoting/binding replaces the historical SELECT string recipe; declared operation
+support replaces table/columns field-name magic. Views are standard SQL Source
+objects. Missing/unknown optional support is not successful empty metadata. An
+older external empty response remains wire-compatible but does not establish
+support; preserve external regressions when adding explicit capability evidence.
+
+See [ADR-017](017-builtin-typed-data-integration.md) and the current
+[database integration design](../db-connectors-design.md). The original decision
+below is retained as historical context, not a conflicting implementation recipe.
 
 ## Context
 
