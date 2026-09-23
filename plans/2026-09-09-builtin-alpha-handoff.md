@@ -1,10 +1,14 @@
 # Builtin integration: alpha delivery index
 
-Status: locally runnable alpha delivered for the verified subset. The complete
-brief is NOT finished: Oracle real-environment/type gates and external SOAP
-compatibility remain blocked. The openGauss 6.0.5 Linux x86_64 Sink subset was
-subsequently VERIFIED on 2026-09-12; older openGauss BLOCKED entries below are
-dated ARM64 LinuxKit evidence. Other unverified bounds remain explicit below.
+Status: this is the dated alpha handoff for its verified subset, not proof that
+the current branch has completed the brief. Use the current tables in the
+[acceptance matrix](2026-09-08-builtin-acceptance-matrix.md) for remaining
+implementation, real-environment and quality gates. Oracle still has missing
+type adaptation as well as unavailable 11.2.0.4 evidence; external SOAP
+compatibility is not established by synthetic services. The openGauss 6.0.5
+Linux x86_64 Sink subset was subsequently VERIFIED on 2026-09-12. Older blocked
+rows, service addresses, artifacts and test counts below describe their observed
+checkpoint and must not be used as the current running-state inventory.
 
 ## 2026-09-09 local delivery checkpoint
 

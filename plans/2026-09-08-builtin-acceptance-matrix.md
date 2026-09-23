@@ -1,5 +1,28 @@
 # Builtin data integration acceptance matrix
 
+## Current verification supersession (2026-09-13)
+
+This section is the current acceptance state and supersedes older status rows
+where they conflict. Dated evidence and preserved RED artifacts remain historical
+evidence; they are not erased or reclassified.
+
+| Capability | Status | Current evidence and boundary |
+| --- | --- | --- |
+| Oracle 11.2.0.2 XE scalar and projection-view Source | VERIFIED | Real isolated XE `11.2.0.2.0`; exact integer/decimal, negative-scale `NUMBER`, NULL/presence, batching, EOF and cleanup passed under `-race`. Ambiguous unbounded `NUMBER` is rejected before data read. |
+| Oracle XE -> Typed Records -> Mapping/CEL -> Lookup -> Validate/Filter -> PostgreSQL Sink | VERIFIED | One fresh final-code run: source `3`, mapped/looked-up/validated `3`, filtered `1`, committed `2`, unknown commits `0`, cleanup errors `0`, InFlight/budget `0`. See [Engine evidence](../../planx-engine/docs/evidence/oracle-xe-vertical-20260913.md). |
+| Oracle query-source confirmation | OUT OF SCOPE | Query Source has no durable token/ACK/checkpoint contract. Runtime delivery completion is not reported as durable Oracle source confirmation. |
+| Oracle 11.2.0.4 Enterprise Edition compatibility | BLOCKED | No approved real `11.2.0.4.0` EE endpoint has been exercised. XE `11.2.0.2.0` evidence must not be promoted to this row. |
+| Oracle empty-vs-NULL LOB and streamed LOB | BLOCKED | Real XE exposes `go-ora/v2@v2.9.0` semantic/transport failures for empty CLOB/BLOB in both INLINE and STREAM paths. No silent coercion or unsafe workaround is accepted. |
+| Oracle `TIMESTAMP WITH LOCAL TIME ZONE`, LONG and other excluded legacy types | UNVERIFIED | They remain outside the verified projection subset and must be gated explicitly. |
+| Runtime successful-DAG cleanup ordering | VERIFIED | Regression proves successful DAG closes builtin sessions before cancellation; failed/stopped/unread paths cancel before cleanup. Runtime package race gate passes. |
+| Final embedded Designer assets and managed Connection probe | VERIFIED | Final embedded binary serves the expected UI assets; both old and final binaries pass the same read-only managed Connection probe once the held PostgreSQL tunnel exists. The earlier 8 ms Open failure occurred before that tunnel started, not from a binary regression. |
+| Final embedded Designer fresh full pipeline run | VERIFIED | Actual UI created and saved new pipeline `8e88e7f9-3fec-49f5-8698-66018256a7fd`, then ran execution `d4cf7973-d92c-4685-9872-af7d23642997` exactly once: source/map/lookup/validate `3`, filter `3 -> 2`, sink attempted/committed `2`, unknown `0`, ACK `3`, cleanup/InFlight `0`. Independent PostgreSQL `EXCEPT ALL` returned missing/unexpected `0`; cursor checkpoint reached max `record_id`; both recovery contracts are `clean`. |
+| Real SOAP endpoint compatibility | BLOCKED | No approved real SOAP service is currently available; doubles do not satisfy connector compatibility. |
+| SQL Server custom-query unsafe recovery refusal | VERIFIED | Source-before-sink and target-before-BEGIN retain target `0`, ACK `0`, absent checkpoint and unsafe scopes. After assertion/connection correction and same-SQLite reopen, Run returns HTTP `409 recovery_blocked` before new execution or component I/O because the custom query lacks an owner-proven no-effects guarantee. No target was cleared. |
+| Current whole-Engine race gate after the 2026-09-13 lifecycle changes | VERIFIED | `go test -race -count=1 -timeout=180s ./...` passed across the Engine module after the lifecycle and Oracle acceptance changes. The lint and binary-build gates are reported separately. |
+| Current Engine lint gate | VERIFIED | Full `golangci-lint run ./...` completed with `0 issues` using the compatible Go 1.26.6 toolchain. |
+| Current Engine native binary build | VERIFIED | `go build ./cmd/engine` completed successfully after the lifecycle and Oracle acceptance changes. |
+
 Authority: [the original approved brief](Planx_4.0_Builtin_Data_Integration_Implementation_Brief.md) and ADR-017. This is a living evidence index, not a reduced replacement specification. The original brief remains intact.
 
 Status vocabulary: IMPLEMENTED means code exists; VERIFIED names an actually executed gate; UNVERIFIED includes incomplete or not-yet-executed work; BLOCKED names an external prerequisite; OUT OF SCOPE is used only for an expressly excluded capability. A component test does not verify the API, Designer, another database driver, or a production deployment.
@@ -442,3 +465,11 @@ remain execution history and must not override these results.
 | Linux AMD64 binary | VERIFIED | After removing the superseded UI prototype and staging the resulting Designer assets through `make ui`, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly` produced a 50,725,024-byte stripped, statically linked x86-64 ELF at `/private/tmp/planx-engine-linux-amd64-ui-20260911`. |
 | Multi-pass review closure | VERIFIED | Pass one found four Important and two Minor issues; pagination, history-store failure reporting, external RPC error disclosure and three stale canonical statements were repaired with regressions. Pass two found two remaining stale current-status paragraphs, which were corrected. The final narrow pass reported zero actionable findings in those areas. The repaired `internal/api` race package and subsequent complete Engine module both exit 0. |
 | Complete Docker image | VERIFIED on Linux AMD64 | The exact committed runtime manifest ending at Engine `31133b3` built on `root@10.10.100.242:/tmp/planx-runtime-31133b3` (Docker 28.1.1) with `GOPROXY=https://goproxy.cn,direct` and checksum verification through `GOSUMDB=sum.golang.google.cn`. The complete build exited 0 and produced `sha256:71aee4969d77237fbd59246f8e62526547adb2389bdf2592c605626eb87a726f` (60,110,258 bytes). An isolated host-network container ran as non-root `planx`; readiness, embedded UI and builtin Catalog probes passed, then its uniquely named data volume and container were removed. The loopback-only management boundary is unchanged, so bridge publishing is unsupported and the misleading `EXPOSE` metadata is absent. Evidence remains under remote `/tmp/planx-runtime-31133b3`; no image was pushed. Earlier local Docker Desktop failures remain historical evidence, not the current gate result. |
+## Oracle non-LOB temporal supersession (2026-09-13)
+
+| Capability | Status | Current evidence |
+| --- | --- | --- |
+| Oracle 11.2.0.2 XE `DATE` / `TIMESTAMP(9)` exact Typed Records | VERIFIED | [Engine acceptance](../../planx-engine/docs/evidence/oracle-11202-xe-temporal-20260913.md) |
+| Oracle 11.2.0.2 XE `TIMESTAMP WITH TIME ZONE` / `TIMESTAMP WITH LOCAL TIME ZONE` as exact UTC instant | VERIFIED | Session timezone is fixed to UTC; nanoseconds and SQL NULL are checked in the real Source path. |
+| Oracle LOB locator / streaming | OUT OF SCOPE | Not required in the current version; no locator type or lifecycle is added to Typed Records or Runtime. |
+| Oracle `LONG` | UNVERIFIED | The driver reads the fixture, but 11g catalog reports no pre-materialization length bound. Engine continues to reject it rather than risk an unbounded allocation. |

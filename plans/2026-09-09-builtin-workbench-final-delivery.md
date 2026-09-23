@@ -12,12 +12,13 @@
 
 ## 1. Result and authority
 
-The currently available local implementation and acceptance work is delivered.
-The original implementation brief is **not fully accepted**: two named real
-environment/compatibility workstreams remain blocked. Oracle also has unresolved
-required-field/type work; supplying a server alone does not finish that work.
-No percentage or fixed remaining duration can be justified without those
-environment and field contracts.
+This report records the 2026-09-09 local delivery checkpoint, not completion of
+all work on the current branch. The original implementation brief is **not fully
+accepted**. Use the current acceptance matrix for implementation, complete
+workbench, continuation and quality-gate status instead of assuming only two
+environment prerequisites remain. Oracle has unresolved required-field/type
+adaptation as well as missing real-server evidence; supplying a server alone
+does not finish that work. Historical results below retain their original scope.
 
 Authority remains ADR-017 and the original owner-approved
 [implementation brief](Planx_4.0_Builtin_Data_Integration_Implementation_Brief.md),

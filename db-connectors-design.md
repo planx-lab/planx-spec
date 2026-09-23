@@ -462,6 +462,14 @@ claim compatibility. Enable LOB/other new types only after exact, bounded behavi
 is evidenced. Binary-to-text is an explicit reusable encoding operation, not a
 default Oracle conversion or CMG's empty-text-to-NULL normalization.
 
+PostgreSQL Source cursor metadata uses the native primary-constraint catalog so
+a SELECT-only reader does not need Source write privileges merely to discover
+its primary key. The real PostgreSQL 15.15 read-only gate reproduced the old
+information-schema visibility failure and verified the repaired builtin Open;
+key order and the existing single-column primary-key restriction remain intact.
+See [the metadata regression evidence](../planx-engine/docs/evidence/postgres-readonly-cursor-metadata-20260912.md).
+This does not clear unsafe history from an earlier failed execution.
+
 Lookup remains one auxiliary processor. Its current database access is PostgreSQL
 only, with exact/composite keys, explicit missing/multiple/collision policy,
 snapshot and bounded batched-query/TTL-cache modes, cancellation and tenant/resource

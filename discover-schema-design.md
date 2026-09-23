@@ -24,6 +24,17 @@ the existing protocol/SDK discovery path.
 The existing `/api/plugins/discover-schema` route is retained. Do not add a
 parallel database discovery API solely to rename this user workflow.
 
+The list/detail Catalog responses expose `operations.discoverSchema` as an
+explicit boolean for builtin hooks, and `connectionKinds` from the owning
+Connection profile or a component's declared borrowed profile. Lookup borrows
+PostgreSQL; it does not register a duplicate driver. These are lazy metadata
+projections, not resource probes or a second frontend catalog. UI connection
+selection and creation must respect the declared kinds. An explicit false
+disables discovery without disabling table/configuration editing. The discovery
+flag is omitted for genuine external components whose protocol has no
+per-component declaration; unknown is not verified support, and the existing
+external RPC/API remains intact.
+
 ## 2. Existing SQL exploration
 
 The SQL domain accepts connection configuration with no table to list objects;
