@@ -1,0 +1,181 @@
+[
+  {
+    "name": "plain",
+    "source": "Save",
+    "text": "保存",
+    "valid": true
+  },
+  {
+    "name": "repeated",
+    "source": "Hello {{name}}",
+    "text": "{{name}}, bonjour {{name}}",
+    "valid": true
+  },
+  {
+    "name": "reordered",
+    "source": "{{first}} / {{second}}",
+    "text": "{{second}} {{first}} {{second}}",
+    "valid": true
+  },
+  {
+    "name": "dotted identifier",
+    "source": "Hello {{user.name}}",
+    "text": "{{user.name}} 你好",
+    "valid": true
+  },
+  {
+    "name": "underscore identifier",
+    "source": "{{user_name}}",
+    "text": "你好 {{user_name}}",
+    "valid": true
+  },
+  {
+    "name": "ASCII whitespace",
+    "source": "Hello {{name}}",
+    "text": "{{ \tname\r\n}} 你好",
+    "valid": true
+  },
+  {
+    "name": "single braces",
+    "source": "Save",
+    "text": "{保存}",
+    "valid": true
+  },
+  {
+    "name": "literal HTML",
+    "source": "Save",
+    "text": "<保存> &",
+    "valid": true
+  },
+  {
+    "name": "malformed",
+    "source": "Hello {{name}}",
+    "text": "{{name}} {{not valid}}",
+    "valid": false
+  },
+  {
+    "name": "unescaped",
+    "source": "Hello {{name}}",
+    "text": "{{name}} {{-extra}}",
+    "valid": false
+  },
+  {
+    "name": "open",
+    "source": "Hello {{name}}",
+    "text": "{{name}} {{extra",
+    "valid": false
+  },
+  {
+    "name": "unmatched close",
+    "source": "Save",
+    "text": "Save }}",
+    "valid": false
+  },
+  {
+    "name": "overlapping",
+    "source": "Hello {{name}}",
+    "text": "{{{name}}}",
+    "valid": false
+  },
+  {
+    "name": "nesting",
+    "source": "Save",
+    "text": "$t(missing.key)",
+    "valid": false
+  },
+  {
+    "name": "numeric identifier",
+    "source": "Save",
+    "text": "{{1name}}",
+    "valid": false
+  },
+  {
+    "name": "Unicode identifier",
+    "source": "Save",
+    "text": "{{姓名}}",
+    "valid": false
+  },
+  {
+    "name": "Unicode interpolation whitespace",
+    "source": "Hello {{name}}",
+    "text": "{{ name}}",
+    "valid": false
+  },
+  {
+    "name": "missing parameter",
+    "source": "Hello {{name}}",
+    "text": "你好",
+    "valid": false
+  },
+  {
+    "name": "new parameter",
+    "source": "Hello {{name}}",
+    "text": "{{name}} {{secret}}",
+    "valid": false
+  },
+  {
+    "name": "NEL blank",
+    "source": "Save",
+    "text": "",
+    "valid": false
+  },
+  {
+    "name": "FEFF blank",
+    "source": "Save",
+    "text": "﻿",
+    "valid": false
+  },
+  {
+    "name": "NBSP blank",
+    "source": "Save",
+    "text": " ",
+    "valid": false
+  },
+  {
+    "name": "plural count and parameters",
+    "source": {
+      "messages.issue_one": "{{count}} issue for {{name}}",
+      "messages.issue_other": "{{count}} issues for {{name}}"
+    },
+    "text": {
+      "messages.issue_other": "{{name}} 的 {{count}} 个问题"
+    },
+    "valid": true
+  },
+  {
+    "name": "plural missing count",
+    "source": {
+      "messages.issue_one": "One issue for {{name}}",
+      "messages.issue_other": "{{count}} issues for {{name}}"
+    },
+    "text": {
+      "messages.issue_other": "{{name}} 的 {{count}} 个问题"
+    },
+    "valid": false,
+    "validSource": false
+  },
+  {
+    "name": "plural inconsistent parameters",
+    "source": {
+      "messages.issue_one": "{{count}} issue for {{owner}}",
+      "messages.issue_other": "{{count}} issues for {{name}}"
+    },
+    "text": {
+      "messages.issue_other": "{{name}} 的 {{count}} 个问题"
+    },
+    "valid": false,
+    "validSource": false
+  },
+  {
+    "name": "unused English branch syntax",
+    "source": {
+      "messages.issue_one": "{{count}} issue for {{name}} {{not valid}}",
+      "messages.issue_other": "{{count}} issues for {{name}}"
+    },
+    "text": {
+      "messages.issue_other": "{{name}} 的 {{count}} 个问题"
+    },
+    "valid": false,
+    "validSource": false
+  }
+]
