@@ -23,6 +23,9 @@ This directory contains Architecture Decision Records (ADRs) for Planx 4.0.
 | [015](015-runtime-modes-external-grpc-not-universal-dataplane.md) | Runtime Modes: External gRPC, Not Universal Dataplane | SUPERSEDED by ADR-017 |
 | [016](016-multi-sink-completion-ack.md) | Multi-Sink Fan-Out Completion, ACK, and InFlight Semantics | ACCEPTED; delivery amended by ADR-017 |
 | [017](017-builtin-typed-data-integration.md) | Builtin-only official integration and typed delivery | ACCEPTED |
+| [018](018-versioned-managed-connection-runtime-leases.md) | Versioned managed PostgreSQL runtime leases | ACCEPTED |
+| [019](019-execution-definition-snapshots-and-bounded-history.md) | Execution definition snapshots and bounded history reads | ACCEPTED |
+| [020](020-designer-source-in-engine.md) | Designer source in Engine | ACCEPTED |
 
 ## Reading Order
 
@@ -39,6 +42,7 @@ Read **ADR-017 first** for the current approved integration scope and precise su
 7. **ADR-014** — Rust is a future plugin language; the engine stays Go
 8. **ADR-015** — Historical runtime modes; superseded by ADR-017
 9. **ADR-016** — Multi-Sink fan-out: completion ledger, ACK, InFlight (extends ADR-005 §4 + ADR-006 §5) — **read before relaxing Sink cardinality**
+10. **ADR-018/019** — PostgreSQL runtime reuse and execution-definition snapshot/history read decisions
 
 ## Status Legend
 

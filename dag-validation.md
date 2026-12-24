@@ -1,6 +1,6 @@
 # Planx 4.0 DAG Validation Rules
 
-**Status:** FROZEN
+**Status:** Current contract; explicit input amendment approved 2026-10-15
 **Version:** v4
 **Scope:** Validation rules for PipelineSpec at submission time
 
@@ -9,7 +9,8 @@
 ## 1. Purpose
 
 This document defines the **complete and non-negotiable** set of validation rules
-that a PipelineSpec MUST satisfy before it is accepted by the Control Plane.
+that an executable PipelineSpec MUST satisfy before resource resolution/Open.
+Saving an incomplete draft is a separate non-executing operation.
 
 Validation is **structural** — it verifies graph topology and referential integrity.
 It does NOT verify plugin availability, config schema validity, or runtime behavior.
@@ -20,11 +21,12 @@ It does NOT verify plugin availability, config schema validity, or runtime behav
 
 ```
 Phase 1: Structural (this document)
-Phase 2: Plugin Resolution (registry lookup)
-Phase 3: Config Validation (plugin self-validates)
+Phase 2: Component Resolution (single Catalog / Resolver)
+Phase 3: Config Validation (builtin domain Factory or external plugin)
 ```
 
-Only Phase 1 is frozen here. Phases 2 and 3 are plugin concerns.
+This document specifies Phase 1. The Resolver and component owner enforce the
+following phases; generic scheduling does not interpret component configuration.
 
 ---
 
@@ -101,11 +103,12 @@ Rule: node.id length must be 1 ≤ len ≤ 64
 Error: "node id '{id}' is invalid"
 ```
 
-### V-010: Node Plugin Required
+### V-010: Component Identity Required
 
 ```
-Rule: Every node.plugin must be non-empty
-Error: "node {id}: plugin is required"
+Rule: Every node.plugin_id and node.component_id must be non-empty (ADR-009).
+Error: "node {id}: plugin_id is required"
+Error: "node {id}: component_id is required"
 ```
 
 ### V-011: Edge Referential Integrity
@@ -210,6 +213,25 @@ A processor that sends nothing is a dead end (unless it's the sink, which is cov
 
 ---
 
+### V-021: Explicit Input Mode
+
+```
+Rule: Source must not declare input_mode.
+Rule: Processor/Sink accept only single (default) or append.
+Rule: single requires exactly one incoming edge for execution.
+Rule: More than one incoming edge requires explicit input_mode: append.
+Rule: append accepts one or more incoming edges, including an authored single-edge append.
+```
+
+Apply the same rule to specification, direct Plan and runtime-model entry points
+before resolving or opening component resources. Unknown schemas and exhausted
+schema-analysis budgets cannot bypass structural validation. Draft saving may
+retain incomplete/invalid graphs for editing and does not silently rewrite edges
+or assign append. Known typed structure conflicts remain schema-analysis errors;
+unknown structure is checked at runtime before record append.
+
+---
+
 ## 4. Validation Execution
 
 ### 4.1 Order
@@ -219,7 +241,7 @@ Rules execute in fixed order. The first failure stops validation.
 ```
 V-001 → V-002 → V-003 → V-004 → V-005 → V-006 → V-007 →
 V-008 → V-009 → V-010 → V-011 → V-012 → V-013 → V-014 →
-V-015 → V-016 → V-017 → V-018 → V-019 → V-020
+V-015 → V-016 → V-017 → V-018 → V-019 → V-020 → V-021
 ```
 
 ### 4.2 Error Format
@@ -255,17 +277,21 @@ V-015 → V-016 → V-017 → V-018 → V-019 → V-020
 | Concern | Validated by |
 |---------|-------------|
 | Plugin exists in registry | Plugin Registry (Phase 2) |
-| Config matches plugin schema | Plugin self-validation (Phase 3) |
+| Config matches component schema | Builtin Factory or external plugin validation (Phase 3) |
 | Plugin binary is executable | Plugin Manager at runtime |
 | gRPC endpoint is reachable | Plugin Manager at startup |
-| Batch type compatibility between nodes | Plugin contract (developer responsibility) |
+| Batch type compatibility between nodes | Pure typed schema analysis, followed by runtime checks for unknown structure |
 
-Validation is **structural only**. Type compatibility is a plugin design concern,
-not a runtime enforcement.
+This phase is structural. Domain schema analysis and runtime checks separately
+enforce typed compatibility; they do not relax the input-mode rule.
 
 ---
 
 ## 6. Examples
+
+These fragments show `spec` structural rules. A complete PipelineSpec also needs
+`apiVersion`, `kind` and `metadata`; managed connections and domain configuration
+must separately satisfy the selected component before execution.
 
 ### 6.1 Valid: Minimal Pipeline
 
@@ -274,16 +300,20 @@ spec:
   nodes:
     - id: src
       kind: source
-      plugin: source-hello
+      plugin_id: csv
+      component_id: source
     - id: snk
       kind: sink
-      plugin: sink-stdout
+      plugin_id: postgres
+      component_id: sink
   edges:
     - from: src
       to: snk
 ```
 
-Passes all rules. 2 nodes, 1 source, 1 sink, 1 edge, no cycles.
+With the required top-level metadata, this structure passes Phase 1: 2 nodes,
+1 source, 1 sink, 1 edge and no cycles. It is not a connection test or a complete
+executable domain configuration.
 
 ### 6.2 Valid: Diamond
 
@@ -292,16 +322,21 @@ spec:
   nodes:
     - id: src
       kind: source
-      plugin: source-hello
+      plugin_id: csv
+      component_id: source
     - id: proc-a
       kind: processor
-      plugin: processor-a
+      plugin_id: processors
+      component_id: passthrough
     - id: proc-b
       kind: processor
-      plugin: processor-b
+      plugin_id: processors
+      component_id: passthrough
     - id: snk
       kind: sink
-      plugin: sink-stdout
+      input_mode: append
+      plugin_id: postgres
+      component_id: sink
   edges:
     - from: src
       to: proc-a

@@ -111,8 +111,8 @@ binding ADRs (authoritative):
 
 | Decision | Authority |
 |----------|-----------|
-| Execution Model | ADR-004 §1 (Topological Scheduler) |
-| Parallelism | ADR-004 §2 (goroutine per level) |
+| Execution Model | ADR-017 approved brief (static DAG, one loop per node) |
+| Parallelism | ADR-017 approved brief (independent nodes concurrent) |
 | Delivery Guarantee | ADR-017 (verified Source/Sink capability-dependent) |
 | Failure Policy | ADR-004 §4 (Fail Fast) |
 | Tenant Isolation | ADR-004 §5 (Strict) |
@@ -124,6 +124,16 @@ binding ADRs (authoritative):
 | ACK | ADR-017 (source-owned confirmation after required commits; unknown stays unknown) |
 
 Exactly Once delivery is explicitly OUT OF SCOPE.
+
+### Builtin RabbitMQ consumption
+
+`stream` keeps the existing consumer alive while no messages are available and
+waits on the execution context. Idle waiting emits no delivery or ACK.
+`read_timeout_ms` applies only to `bounded` consumption and is rejected when
+explicitly supplied for `stream`. Empty queues are never EOF. Connection,
+protocol, ACK and cleanup deadlines remain independent; cancellation and actual
+connection/channel failure retain the existing failure and unsafe rules.
+This adds no automatic reconnection or replay recovery capability.
 
 ### Canonical Specification Documents
 

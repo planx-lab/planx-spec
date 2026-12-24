@@ -5,6 +5,10 @@ no runtime implementation. Current authority is
 [ADR-017](adr/017-builtin-typed-data-integration.md) and the
 [owner-approved implementation brief](plans/Planx_4.0_Builtin_Data_Integration_Implementation_Brief.md).
 
+This public edition covers the product contracts and decisions. Site-specific
+acceptance records, deployment logs and private implementation plans stay in
+the project workspace.
+
 ## Read in this order
 
 1. [Architecture](planx-architecture.md): ownership, builtin-only official
@@ -61,7 +65,7 @@ are maintained in the database, exploration and unified UI documents above.
 Those old recipes must not recreate official plugin repositories, copy private
 DBBatch/gob envelopes, remove supported query mode or push remote changes.
 
-The nine retained repositories and five completed local retirements are recorded
+The eight active repositories, Designer consolidation and five completed local retirements are recorded
 in [planx-repo-layout.lock](planx-repo-layout.lock). The
-[legacy asset review](../planx-engine/docs/legacy-official-assets-review.md)
+legacy asset review
 retains the test migration and history-preservation evidence.

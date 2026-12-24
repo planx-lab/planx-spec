@@ -1,6 +1,6 @@
 # Planx 4.0 DAG PipelineSpec
 
-**Status:** FROZEN
+**Status:** Current contract; explicit input/enrichment amendment approved 2026-10-15
 **Version:** v4
 **Replaces:** Linear PipelineSpec (source → processors[] → sink)
 **Scope:** Canonical declarative format for Planx pipelines
@@ -13,8 +13,9 @@ This document defines the **Static DAG PipelineSpec** — the ONLY supported pip
 in Planx 4.0.
 
 A pipeline is a directed acyclic graph of nodes connected by edges.
-Each node wraps exactly one plugin.
-Edges are unweighted, unconditional, and carry opaque batch data.
+Each node configures one builtin or external component.
+Edges are unweighted and unconditional. Builtin data uses the public Typed Records
+contract; external sessions retain their SDK/protocol boundary.
 
 The linear `source → processors[] → sink` model is **replaced entirely**.
 There is no backward compatibility requirement.
@@ -35,20 +36,24 @@ spec:
   nodes:
     - id: src
       kind: source
-      plugin_id: source-hello
+      plugin_id: csv
       component_id: source
       config:
-        interval: 5s
+        connection_ref: incoming-files
+        path: readings.csv
     - id: proc
       kind: processor
-      plugin_id: processor-transform
-      component_id: processor
-      config:
-        field: value
+      plugin_id: processors
+      component_id: passthrough
     - id: snk
       kind: sink
-      plugin_id: sink-stdout
+      plugin_id: postgres
       component_id: sink
+      config:
+        connection_ref: warehouse
+        table: public.readings
+        write_mode: insert
+        columns: [value]
   edges:
     - from: src
       to: proc
@@ -89,8 +94,17 @@ spec:
 |-------|------|----------|-------------|
 | `id` | string | YES | Unique node identifier within pipeline |
 | `kind` | string | YES | `source` \| `processor` \| `sink` |
-| `plugin` | string | YES | Plugin name resolved from registry |
-| `config` | object | NO | Plugin-specific configuration (opaque) |
+| `plugin_id` | string | YES | Catalog connector identity |
+| `component_id` | string | YES | Component identity within the connector |
+| `input_mode` | string | NO | Processor/Sink: `single` (default) or explicit `append`; forbidden on Source |
+| `config` | object | NO | Component-owned configuration; opaque to generic scheduling |
+
+The input mode is one authored node field, separate from domain `config`.
+`single` requires one incoming edge for execution. `append` accepts one or more;
+multiple incoming edges require this explicit declaration. Unknown modes fail.
+The field survives JSON/YAML, resolution, runtime-model conversion and Designer
+history. A saved draft can remain incomplete; execution cannot infer or inject
+`append`.
 
 ### 3.5 EdgeSpec
 
@@ -165,7 +179,7 @@ A(source)──┤
 
 A copies its output to B and C. B and C receive independent copies.
 
-### 5.3 Fan-In (Merge)
+### 5.3 Fan-In (Explicit Append)
 
 ```
 A──┐
@@ -173,7 +187,9 @@ A──┐
 B──┘
 ```
 
-C waits until it receives a batch from both A and B, then executes once.
+C must declare `input_mode: append`. It waits for the same BatchID from both A
+and B, appends compatible typed record collections in declared edge order and
+executes once. Duplicates remain separate records. This does not merge fields.
 
 ### 5.4 Diamond
 
@@ -183,6 +199,10 @@ A(source)──┤        ├── E(sink)
            └── C ──┘
 ```
 
+The receiving E node in this diamond must explicitly declare `input_mode: append`.
+For independent lookups that supplement one original record, use the bounded
+Lookup enrichment component rather than appending separate record copies.
+
 ### 5.5 Illegal Topologies
 
 | Topology | Violation |
@@ -190,7 +210,6 @@ A(source)──┤        ├── E(sink)
 | Zero source nodes | Cardinality |
 | Zero sink nodes | Cardinality |
 | Multiple source nodes | Cardinality |
-| Multiple sink nodes | Cardinality |
 | Cycle (A→B→C→A) | DAG constraint |
 | Self-loop (A→A) | DAG constraint |
 | Disconnected node | Reachability |
@@ -204,10 +223,10 @@ The `config` field is an **opaque JSON object**.
 
 | Rule | Description |
 |------|-------------|
-| Engine MUST NOT parse | Config contents are never interpreted by planx-engine |
+| Generic scheduling keeps config opaque | Builtin domain factories and external plugins own their configuration semantics |
 | Engine MUST serialize | Config is marshaled to `[]byte` for runtime delivery |
-| Plugin MUST validate | Schema validation is the plugin's responsibility |
-| Plugin MUST document | Config schema lives in plugin documentation |
+| Component MUST validate | Builtin factory or external plugin owns domain validation |
+| Component MUST describe | The Catalog publishes configuration schema and capabilities |
 
 Engine view:
 
@@ -252,10 +271,12 @@ Authoring Spec → Control Plane API → Runtime Plan → Executor
 | Authoring | PipelineSpec (DAG) | User / Tooling |
 | API Submission | CreatePipelineRequest | Control Plane |
 | Resolution | RuntimePipelinePlan (DAG) | Resolver |
-| Execution | Session state | Executor |
+| Execution | Runtime instances and execution state | Runtime; SDK owns external sessions |
 
-RuntimePipelinePlan preserves the DAG structure: nodes resolve to plugin binary paths,
-edges resolve to gRPC connections.
+RuntimePipelinePlan preserves the authored DAG and input modes. The single
+Resolver selects builtin factories or genuine external factories. Runtime edges
+express data dependencies; they are not per-edge gRPC connections. SDK owns the
+external process/session transport.
 
 ---
 
@@ -286,6 +307,6 @@ The following MUST NOT be added to PipelineSpec:
 | Topology | source → processors[] → sink | nodes[] + edges[] |
 | Processor ordering | Implicit (array index) | Explicit (edge direction) |
 | Fan-out | Not supported | Broadcast via multiple out-edges |
-| Fan-in | Not supported | WaitAll via multiple in-edges |
+| Fan-in | Not supported | Explicit append and WaitAll via multiple in-edges |
 | Validation | Implicit by struct | Explicit by DAG rules |
 | Designer | Linear canvas | ReactFlow DAG canvas |

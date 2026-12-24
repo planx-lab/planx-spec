@@ -4,6 +4,12 @@
 
 Planx 4.0 is a **high-performance, multi-tenant data integration platform with builtin official components and external extensions**.
 
+Its product purpose is continuous collection and transformation. A configured
+Pipeline must support ongoing collection through its Source's declared protocol:
+long-lived consumption or repeated bounded reads under the existing automatic
+run intent. A successful one-shot adapter or execution does not complete that
+product workflow. See the [source contracts](db-connectors-design.md).
+
 The current approved direction is [ADR-017](adr/017-builtin-typed-data-integration.md). Historical process-only and opaque-only provisions are superseded explicitly by that decision.
 
 This document defines the **non-negotiable architectural truths** of Planx.
@@ -59,6 +65,10 @@ MUST NOT:
 
 Trusted builtin business logic resides in Engine domain packages. The public SDK data contract may be imported. CEL and Lookup follow ADR-017 and the approved brief.
 
+Designer source lives in `planx-engine/web/` under [ADR-020](adr/020-designer-source-in-engine.md).
+Its independent frontend build consumes the HTTP control plane; Engine embeds
+its static assets. Source consolidation does not move frontend logic into Go.
+
 ---
 
 ### 2.2 planx-sdk-*
@@ -95,6 +105,15 @@ Plugins MUST NOT:
 A connector is a logical Catalog grouping, not a requirement for a repository
 or an OS process. A pipeline selects a component using the existing pair
 `plugin_id` and `component_id`, for example `postgres` and `source`.
+
+A Pipeline is the single authored static DAG. A node is a component configuration;
+a runtime instance belongs to an Execution. Broadcast sends records to every
+successor. Explicit Append combines record collections and retains duplicates;
+Enrichment explicitly maps lookup results back to original records. Concurrency
+settings name their work unit. The owner-approved
+input/enrichment plan adds bounded
+Lookup composition within one ordinary Processor, without nested graphs or a
+second workflow model.
 
 ### 3.1 Official builtin connectors
 

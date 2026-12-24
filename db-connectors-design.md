@@ -1,6 +1,7 @@
 # Builtin Integration: Connections and SQL
 
-Status: current implementation design and scoped execution evidence, 2026-09-10.
+Status: current implementation design and scoped execution evidence, 2026-09-10;
+unreleased migration scope clarified by the owner on 2026-10-16.
 Authority: [ADR-017](adr/017-builtin-typed-data-integration.md), its approved
 [original brief](plans/Planx_4.0_Builtin_Data_Integration_Implementation_Brief.md)
 and the existing [workbench](unified-ui-design.md).
@@ -28,12 +29,13 @@ duplicate official implementations. Repository consolidation is not a prerequisi
 - IMPLEMENTED in the current working tree: Catalog-owned structured Connection
   profiles, authenticated encrypted credentials, immutable declared-resource
   sets, original editor revisions and connection-scoped stop/change admission.
-  Environment input is migration-only, not the public editor or a live resolver.
+  Environment input is controlled fixture setup, not the public editor or a live
+  resolver.
 - Accepted executions retain bindingVersion=managed-v1, the saved definition,
   component versions and Connection runtime revisions. Saving a draft does not
   start an execution. Shared SQL cursor writers are fenced; failed/interrupted
-  recovery contracts reject blind resume. These SQL guards do not yet cover
-  every full-scan or non-SQL delivery mode.
+  recovery contracts reject blind resume. Checkpoint and replay support remain Source/mode-specific; unsupported
+  one-time or third-party contracts do not acquire that support implicitly.
 - VERIFIED real managed vertical slice on isolated SQL Server 17.0.4065.4 and
   PostgreSQL 18.6: 3 Source rows -> exact CEL -> dimension Lookup ->
   Validate/Filter -> 2 independently reconciled target rows; 1 filtered row,
@@ -62,10 +64,10 @@ duplicate official implementations. Repository consolidation is not a prerequisi
   production build. This is not a global compatibility claim: real Oracle
   11.2.0.4 and vendor public-service compatibility remain BLOCKED or UNVERIFIED.
   The verified openGauss slice does not certify other server versions or modes.
-- The [implementation evidence](../planx-engine/docs/managed-integration-implementation-20260910.md)
-  records commands, exact scope, retained failures and remaining migration,
-  distribution, non-SQL recovery and full connector gates. Earlier evidence is
-  retained without extending its coverage to the revised managed workflow.
+- The implementation evidence
+  records commands, exact scope, retained failures and distribution, non-SQL
+  recovery and full connector gates. Current self-migration scope is section 5.
+  Earlier evidence is retained without extending its coverage to the revised managed workflow.
 
 ## 3. A single structured Connection product model
 
@@ -176,9 +178,9 @@ encryption keys or their bytes into diagnostics, exported config or test logs.
 Credential/configuration protection and matching-key restoration do not authorize
 rollback of the complete execution, run-intent or checkpoint store. Whole-state
 backup restoration and old-version compatibility are not requirements of this
-work. Necessary conversion of actual local configuration remains a one-time
-operation under the normal mutation rules; do not rewind delivery/recovery history
-or add a restore-generation subsystem for a hypothetical future workflow.
+work. Current-schema initialization and same-version reopen must retain these
+safety properties; do not rewind delivery/recovery history or add a migration or
+restore-generation subsystem for a hypothetical future workflow.
 
 At-rest encryption does not secure an exposed management API. Default operation
 is a trusted local management surface; restrict effective network exposure and
@@ -195,30 +197,33 @@ tenantId filter. No new Planx login/RBAC, proxy deployment or paid infrastructur
 is authorized; an unavailable protected remote entry blocks remote use, not local
 configuration.
 
-## 5. One-time migration, not two operating modes
+## 5. Unreleased schema and configuration scope
 
-Current dsnEnv is an interim representation, not an established release contract.
-Migrate local resources once to the structured form, preserving tenant, IDs and
-pipeline references. Cover the actual postgres/sqlserver/mysql/oracle/opengauss/
-http/rabbitmq/file resources. Domain parsers preserve supported authentication,
-TLS, service/SID, endpoint and other options exactly; ambiguous or unsupported
-conversion requires explicit field completion, not guesses or dropped options.
+Owner clarification, 2026-10-16: Planx has no published historical versions.
+Migration of Planx's own SQLite schema, stored configuration or old backups is
+not a current implementation requirement or acceptance gate. The previous
+one-time conversion requirement is superseded for current work. Do not require
+the historical file-reference backup or build an upgrade/conversion framework.
 
-Inventory and protect existing local configuration and a restorable private backup.
-Use the same stop/change rules as ordinary updates. Each converted resource is an
-atomic metadata/ciphertext transition. A conversion failure retains the original
-data for completion and marks that resource not ready; unaffected resources keep
-working. An incomplete resource must not execute through a hidden old resolver.
-Only after every resource is converted, explicitly completed or deliberately
-retired may the obsolete editor/parser and migration-only input be removed.
-Migration-only data is not a permanent configuration mode or ordinary export.
+Initialize a new store with the current schema and support normal reopening of
+that same format. Reject an incompatible existing owned schema without rewriting
+it; retain current execution, request, credential and checkpoint evidence.
+A missing or wrong credential key still fails closed. These are current-state
+safety requirements, independent of historical-version compatibility.
 
-Any existing local checkpoints lacking the required recovery-contract binding cannot be
-certified by today's editable spec. Preserve them and require an evidenced,
-supported transition or an explicit new task/range; do not synthesize their history.
-Record whether actual connection semantics changed. A format-only migration must
-not silently reset checkpoints or claim a changed namespace is the same source.
-Do not erase user configurations, useful tests or evidence to finish migration.
+Use the single structured Connection model. The production Store has no legacy
+connection table, environment-reference importer or migration editor state.
+Reject unsupported development storage before schema/key writes or startup
+reconciliation. Current initialization, exact credential persistence and
+checkpoint recovery remain required.
+
+Isolated integration fixtures may adapt explicit native connection inputs in
+test-only helpers, then use the same Catalog validation and structured Apply
+route. They do not add a runtime configuration mode. Remove obsolete old-backup
+migration tests from the executable suite; retain prior evidence as history.
+
+Source-to-Sink business-data extraction and transformation remain part of the
+approved product scope; they are distinct from migration of Planx's own state.
 
 ## 6. Saving drafts, explicit runs and durable binding
 
@@ -295,7 +300,7 @@ global Shutdown as the implementation of a per-connection edit.
 
 Apply metadata/ciphertext/revision atomically after quiescence and expected-revision
 comparison. Serialize simultaneous edits; a stale editor cannot overwrite a newer
-connection. Every mutation route, import, migration and maintenance path follows
+connection. Every mutation and maintenance path follows
 this rule. A new use after release binds only the new revision.
 
 Failure or cancellation before commit retains the old connection. Already stopped
@@ -338,6 +343,29 @@ work. A different source/target/transform requires an explicit supported transit
 or a separately configured new task/read range; no generic migration platform is
 promised. If only future records should reach a new target, state that cutover
 scope explicitly rather than claim it received historical rows.
+
+### Explicit operator-reconciled replay
+
+The owner-approved minimal recovery action
+permits one new execution only after current quiescence, same-definition/resource
+binding checks and recorded operator reconciliation. The Source owns a pure,
+default-unsupported replay assessment. The accepted table-cursor, query-window, complete-result and broker modes
+expose their own replay assessment.
+Native Source compatibility checks still run. A broker origin consumes remaining
+or redelivered messages; it cannot rewind acknowledged history and does not
+pretend to have a local checkpoint.
+Confirmed positions delimit data replay, not every Source/Open/Read/Close effect:
+reconcile all unproven effects from the failed attempt and every required target.
+A missing checkpoint means explicitly restarting from the configured origin;
+missing historical live identity remains unknown and requires external evidence.
+Current active or uncertain leases remain hard blockers. Historical cleanup
+uncertainty is retained, with separately recorded evidence of current quiescence.
+Keep original FAILED records, unsafe snapshots and checkpoints. The single-use
+recovery decision is part of the existing atomic immutable execution snapshot;
+no clean gap, separate recovery table, offset editor or generic compensation
+framework is introduced. Ordinary Run, unknown commit and pending-confirmation
+protection retain their contracts. Only a complete successful delivery/ACK/cleanup
+may establish the current clean frontier after explicitly reconciled admission.
 
 For any shared checkpoint scope (tenant, canonical pipeline, source node and
 checkpoint key), admit only one active writer. Reserve ownership before loading
@@ -453,21 +481,46 @@ specific safe diagnostics. Readable views do not imply writable Sink views or
 new Source/Sink roles. Advanced SQL preview remains a separate explicit capability.
 
 Oracle priority is Database 11g EE 11.2.0.4.0, 64-bit. An accepting version gate
-or CMG's .NET Jiahe implementation does not verify the pinned Go driver. Bring
+or a different database client does not verify the pinned Go driver. Bring
 approved isolated authentication/service/SID, exact NUMBER/time, representative
 view and selected large-value probes forward alongside the common work.
-Do not create a hospital-specific runtime, infer a universal 12g split, or access
-clinical production data. Required business fields cannot simply be excluded to
-claim compatibility. Enable LOB/other new types only after exact, bounded behavior
-is evidenced. Binary-to-text is an explicit reusable encoding operation, not a
-default Oracle conversion or CMG's empty-text-to-NULL normalization.
+Do not create a site-specific runtime, infer a universal 12g split, or access
+production data. Absence of the approved 11.2.0.4 fixture blocks that
+version's compatibility claim; it does not invalidate independently verified
+HTTP/SOAP, DAG or other connector scenarios. Required business fields cannot
+simply be excluded to claim compatibility. Enable LOB/other new types only after
+exact, bounded behavior is evidenced. Binary-to-text is an explicit reusable encoding operation, not a
+default Oracle conversion. Preserve the distinction between empty text and NULL.
+
+The owner-authorized 2026-10-16 fix adds bounded Oracle character/binary LOB
+collection through the existing SQL domain. Read and preview share one generated
+scalar projection through explicitly qualified SYS.DBMS_LOB calls and the existing
+rowReader boundary: CLOB/NCLOB become String
+and BLOB becomes Binary, with original length evidence in private result columns.
+For Oracle 11g SQL scalar compatibility, this implementation caps character LOBs
+at 1000 UCS2 units and BLOBs at 2000 bytes, further constrained by max_value_bytes
+and existing batch/preview
+budgets. Length NULL remains NULL; zero becomes a present, non-NULL empty value.
+Oversized or incomplete values fail without truncation or row filtering. This
+adds no locator/stream contract, arbitrary chunking, durable Oracle cursor or
+new Runtime. Current real acceptance uses the owner's selected 11.2.0.2 XE;
+11.2.0.4 compatibility remains unverified.
+
+Oracle read-only transactions retain
+one explicit cleanup owner; operation cancellation still interrupts SQL/network
+I/O. Only a physically closed independent read-only pool with no other cleanup
+failure may accept a single-cause net.ErrClosed rollback. Genuine and joined
+failures remain errors; no Sink commit or durable Source ACK semantics change.
+
+SQL Preview preserves primary and cleanup errors separately. An uncertain
+cleanup retains its lease and operation budget. A closed transport on its own
+does not prove a successful rollback or authorize a retry.
 
 PostgreSQL Source cursor metadata uses the native primary-constraint catalog so
 a SELECT-only reader does not need Source write privileges merely to discover
 its primary key. The real PostgreSQL 15.15 read-only gate reproduced the old
 information-schema visibility failure and verified the repaired builtin Open;
 key order and the existing single-column primary-key restriction remain intact.
-See [the metadata regression evidence](../planx-engine/docs/evidence/postgres-readonly-cursor-metadata-20260912.md).
 This does not clear unsafe history from an earlier failed execution.
 
 Lookup remains one auxiliary processor. Its current database access is PostgreSQL
@@ -491,8 +544,8 @@ Implement the minimal connected path, not a sequence of cosmetic-only screens:
    entry; non-executing draft save, revision binding and durable run intent.
 2. Connection-scoped stop/update admission, exclusive recovery writers and
    explicit recovery-eligibility rules; exercise a real shared-connection path.
-3. One-time migration and the connection-first workbench with shared exploration,
-   table/view capability descriptions and exact current-stage evidence.
+3. Current-schema initialization and the connection-first workbench with shared
+   exploration, table/view capability descriptions and exact current-stage evidence.
 4. Real PostgreSQL/SQL Server/MySQL view and full delivery gates; run Oracle risk
    probes as early as its approved environment permits, not after all UI work.
 5. Remaining full connector/target matrix, external regressions and reviewed
@@ -521,3 +574,531 @@ ADR-010/013 clauses. Keep original decisions, original brief and useful evidence
 do not create another spec per helper or silently rewrite history. Mirror updates
 use only the existing synchronization script. Review closure means the design
 has no outstanding review findings, not that this remaining implementation is done.
+
+## 12. Existing target tables and optional creation
+
+The ordinary database Sink configuration names an existing target table. Discover
+that table's columns, native types, nullability, defaults, generated/identity
+rules and relevant unique constraints through the owning SQL domain. Compare
+them with the actual post-processor `record.Schema` and selected columns. Report
+unmapped required columns, unsupported or narrowing types, missing/NULL policy
+and write-mode constraints separately. An insert may omit target columns that
+have valid defaults or generated values. Update/upsert keys must be selected,
+present and non-NULL; PostgreSQL upsert conflict columns must match a usable
+target uniqueness rule. A source primary key is only a mapping suggestion after
+projection and transformation, never proof of a target key or a durable source
+cursor. Existing target indexes are inspected where relevant; configuration
+does not modify them.
+
+Source-owned row identity is separate from target uniqueness. Builtin deliveries
+may carry bounded identity-field evidence outside the public business Schema.
+Processors derive that evidence in their own domain; unsupported transformations
+make it unknown. Runtime only forwards the evidence along the actual DAG. A
+protected PostgreSQL keyed write, MySQL update or SQL Server update must select
+every identity field and compare the existing row with the incoming identity before updating it, using exact text
+equality and explicit NULL semantics. A conflicting identity rolls back that
+transaction and cannot be acknowledged. This comparison applies across batches,
+windows and executions; a batch-local duplicate check is insufficient. Unknown
+identity cannot authorize a protected keyed write. This is a runtime guard, not
+a proof from a bounded sample or a special Source-to-Sink adapter.
+MySQL identity text currently requires utf8mb4 TEXT or VARCHAR storage and
+NULL-safe byte comparison; CHAR and other character sets are refused. Its update
+only matches existing rows. Zero or multiple matches roll back the whole batch;
+no insert or upsert is implied.
+MySQL Sink transactions retain their own native connection through cancellation
+and explicit rollback. Operation cancellation uses the same account and the
+instance pool's second connection to interrupt only that retained connection's
+current query. The five-second cancellation deadline covers both the cancel
+request and command completion; a separate five-second deadline bounds rollback
+and connection release. Transport closure or a KILL acknowledgement alone is not
+rollback proof. Unconfirmed cancellation/cleanup remains a sticky cleanup error;
+COMMIT reply errors remain unknown and cannot authorize ACK or checkpoint advance.
+SQL Server protected update targets an existing ordinary table whose schema is
+stable during the execution. It uses a same-statement base-table guard and direct
+`UPDATE ... OUTPUT` without `INTO`; enabled UPDATE triggers are refused by the
+server. Exactly one output row is required, but output is not commit evidence:
+all result sets, read errors and Close must complete before the batch COMMIT.
+NVARCHAR, existing ASCII-only VARCHAR and variable binary identity retain exact
+values and lengths; fixed-padding and legacy text/binary storage are refused.
+SQL Server native TDS cancellation retains an explicit rollback owner. A five-second
+hard transport bound after operation cancellation covers connection acquisition,
+handshake, BEGIN, OUTPUT draining and COMMIT; an independent five-second deadline
+covers rollback and retained-connection release. Unconfirmed cleanup stays sticky.
+Native statements receive ordinary cancellation when the operation deadline
+expires, while the domain retains the original deadline error. This avoids the
+pinned driver treating a confirmed ATTENTION deadline as a network failure;
+actual I/O errors and unconfirmed replies still remain uncertain.
+SQL Server upsert and automatic DDL remain unsupported.
+The identity-aware write extension is owned by the Sink domain. Current builtin
+PostgreSQL keyed writes, MySQL update and SQL Server update use it; ordinary
+append/publish Sinks
+and the external SPI keep their existing delivery contracts. Forwarding identity fields over the external
+wire does not establish a remote target's key-preservation guarantee. A future
+builtin keyed Sink must implement the extension before claiming that guarantee.
+
+Target indexes follow the target's write and query workload, not the source
+database's index list. A primary/unique constraint may be necessary for the
+selected write mode. Additional query indexes need stated filters or ordering
+requirements and a review of write/storage cost. Do not invent a universal index
+set from column names or a bounded sample. Storage and precision choices are
+target-specific: preserve exact Decimal, integer and temporal semantics, and
+reject silent narrowing. PostgreSQL/TimescaleDB time-series layouts, partition
+columns, chunk/retention policy and secondary indexes require an explicit
+target-specific plan and versioned real acceptance; TimescaleDB unique indexes
+must include all hypertable partitioning columns.
+
+The approved InfluxDB 1.x Sink uses an existing database, retention policy,
+measurement, tag names and typed fields; 1.8.10 is the acceptance target.
+The target layout must stay stable during execution. Connection and credentials,
+Mapping, DAG delivery and optional source identity protection remain shared.
+Timestamp is an exact Int64 Unix nanosecond value; declared tags are nonempty
+String/Int64/Uint64, and value fields are exact Int64/Float64/Bool/String.
+Unsupported values, missing/NULL selected values and batch-local duplicate native
+point keys fail before target writes. Known source identity must enter the complete
+native timestamp/tag key; Unknown cannot be downgraded to absent evidence. Inputs
+without source-owned identity retain explicitly configured native point writes and
+do not gain identity protection. Equal native point keys merge fields and replace
+conflicting values; confirmed point count is not net inserted point count.
+A complete native write acknowledgement confirms that batch. Partial write, lost
+response, timeout or cancellation after submission can leave effects and remain
+unknown; the affected delivery is not acknowledged and its checkpoint cannot pass
+the last confirmed position. No rollback, automatic replay, DDL or new retry/runtime
+framework is implied. Target compatibility and connection probing remain separate
+read-only operations; target discovery does not require Source incarnation probes.
+
+The initial InfluxDB 1.x/2.x Source integration reads one explicit, bounded
+`[start_ns, end_ns)` window for one measurement and field. Its tenant-bound
+Connection owns endpoint and credentials. Source output keeps `time_ns` as exact
+Int64 Unix nanoseconds, the measurement and field names, an explicitly typed
+value, and the complete configured `tag_*` fields. `tag_keys` must include every
+source tag returned by the selected query; it is not a request to discard other
+tags. Undeclared tags fail the entire window with an actionable configuration
+error before delivery, including in an explicit preview. Optional tags remain
+missing when absent; tag keys declared required fail the whole window if absent and may participate
+in a non-NULL target key. A complete response is converted before any delivery;
+an incomplete or invalid response emits no partial batch. The original one-shot
+window mode has no durable cursor. Repeating it is a new read, so target write
+mode and uniqueness must make replay behavior explicit.
+
+InfluxDB 1.x `GROUP BY *` may encode an absent tag as an empty string in the
+query response. The Source normalizes that representation to missing before
+checking required tags or building row identity. Stored tab characters in
+present 1.x tag values are part of the exact source identity. An explicit
+empty-string tag filter selects that missing-tag case. For an existing SQL target,
+selecting a missing `tag_*` column fails before the Sink starts a transaction:
+missing is not SQL NULL or an empty string. If the intended target value is
+NULL, configure an explicit Mapping `default` operation with a typed NULL
+literal for that optional field; present tag values remain unchanged. Omitting
+the target column through the Sink's explicit `columns` selection is a separate
+user choice for insert; a protected keyed write must retain all source identity
+fields. Static schema compatibility alone cannot prove row presence or complete
+key preservation.
+
+An optional `window_ns` splits the selected range into fixed-width subwindows.
+Each subwindow, including an empty one, is delivered to the required Sink and
+advances the source-owned checkpoint only after Sink completion and Source ACK.
+The checkpoint binds the tenant, pipeline, source node, Connection identity,
+selected source configuration and observed source namespace/principal/schema.
+A failed or unknown confirmation does not become success; changing a
+checkpointed task's definition is blocked by delivery
+history until reconciled. The Source resumes at the last confirmed boundary on
+the next admitted run. The selected `end_ns` is part of that bound definition;
+editing it does not silently extend a checkpointed capture.
+
+InfluxDB 1.x durable continuation uses ordinary database READ access. It does
+not query `SHOW DIAGNOSTICS` or shard groups and does not require an
+administrator to supply incarnation evidence. Its Connection declares an optional,
+non-secret `source_instance`, displayed as **Source data version** / **源数据版本标识**
+only for 1.x. Connection creation, connection testing, one-shot reads and Sink
+use do not require it; actual 1.x persistent-window Validate/Open requires a
+nonempty value. Keep it for normal source restarts and retention expiry; change
+it when source data is replaced or rebuilt. The field's help is: “Keep for normal
+restarts; change when source data is replaced or rebuilt.”
+
+The checkpoint binding combines that operator-maintained value with the existing
+Connection identity, configured database/retention policy, selected measurement's
+actual field type and tag-key set, and effective anonymous or authenticated Basic
+principal. The Source still reads field/tag metadata with READ access at Open,
+before and after each read, and before ACK/resume. A normal source process restart
+or retention expiry may continue with the same value when the selected schema
+remains readable and unchanged. An absent selected measurement/field, unreadable
+metadata or changed field/tag schema blocks confirmation/resume; an empty time
+window inside an existing measurement remains confirmable. A changed value,
+Connection binding or observed schema rejects the old checkpoint without clearing
+or migrating it. The value affects checkpoint continuation only: business output,
+WriteIdentity and target Mapping stay unchanged.
+
+InfluxDB 1.x exposes no reliable database incarnation ID through ordinary READ
+access. A same-name replacement or rebuild that preserves schema and principal
+cannot be detected automatically when the operator leaves `source_instance`
+unchanged. This is an explicit source-data version contract, not automatic
+replacement detection or lossless CDC.
+
+This mode requires a trusted fixed single-instance endpoint: metadata and data
+requests must reach the same source instance. An HTTP reverse proxy that splits
+metadata and SELECT requests between instances, load-balanced replicas or a
+server that misreports identity is outside this recovery guarantee. The connector
+cannot infer HTTP routing topology from a URL. Configuration descriptions state
+this prerequisite; the real acceptance uses a direct dedicated loopback instance.
+
+New 1.x source nodes use the complete point from the selected measurement.
+The saved `field_types` map and `tag_keys` come from metadata discovery. A read
+returns one record with `time_ns`, `measurement`, typed `field_*` columns and
+`tag_*` columns. A field absent on a point stays Missing, including when a shard
+omits that column. Whole-point reads require the same field/type and tag-key
+inventory before and after a window. Ambiguous field types, extra or changed
+keys, and incomplete responses fail the window. The durable namespace witness
+also binds this inventory at confirmation and restart. Write identity uses
+nanosecond time, measurement and all tags, with the existing rules for optional
+tags. Selecting a target with nullable payload columns may require explicit
+Mapping defaults to write SQL NULLs. Existing explicit `field` and `value_kind`
+projections retain their output and checkpoint binding.
+
+InfluxDB 2.x keeps its existing one-shot and durable-window behavior: observe the
+selected bucket and current user with the required read permissions, and validate
+the complete returned structure of each window. A bucket ID alone is insufficient;
+this change adds no `source_instance` field or new permission requirement to 2.x.
+Only hashes of non-secret observed evidence enter the checkpoint fingerprint;
+passwords and API tokens do not. Checkpoint payload version 2 retains the old
+checkpoint scope key so version 1 state is rejected for explicit reconciliation,
+never silently ignored or reset. Neither version claims lossless CDC or automatic
+recovery through source replacement.
+
+For a serial builtin delivery path whose every component declares no delivery
+effects outside Sink Write, a completed subwindow may establish a durable clean
+frontier while its execution is still active. The full required Sink set must
+have confirmed, the source-owned checkpoint candidate must match the persisted
+ACK, and no pending confirmation may remain. Before any later Sink Write, the
+same recovery scopes must be durably fenced unsafe again. A crash between a
+confirmed frontier and the next write can resume that frontier; a crash during
+an unconfirmed write or ACK remains blocked or follows the existing pending
+confirmation protocol. At execution teardown, the frontier is fenced unsafe
+before owner Close and restored clean only after every owner joins successfully;
+uncertain cleanup or a process exit during Close stays blocked. This transition
+is not inferred from counters, source query results or an idempotent upsert
+label. Components without the no-effects guarantee do not gain this transition.
+
+With `follow=true`, the Source continues beyond the initial `end_ns` in
+fixed-width windows after each window end passes `now - settle_delay_ns`. It
+polls at `poll_interval_ms` and normally completes after
+`max_windows_per_run` confirmed windows; another explicit run resumes from the
+checkpoint. These are Source-owned query intervals, not a generic scheduler.
+The user must choose a settlement delay longer than the source's maximum late
+publication time. InfluxDB's query API does not enforce that promise; writes
+arriving after a window is checkpointed may be missed. An interrupted run may
+resume from its durably confirmed frontier under the conditions above; an
+unconfirmed write, ACK or cleanup still requires the existing recovery gate.
+Automatic task relaunch after process restart and unbounded lossless continuous
+capture are not claimed.
+
+The independent Source preview reads only when the complete selected initial
+window fits its smaller row/byte limits; an oversized window reports a limit
+error rather than presenting a truncated result as complete evidence.
+
+Source output derivation reports the configured typed columns without reading
+InfluxDB. InfluxDB 1.x also supports live metadata through the existing discovery
+route. A Connection reference lists measurements. A reference and a measurement
+name return its field and tag columns. A bounded preview separately reads values.
+An Influx connection probe confirms endpoint health and version only; it does
+not prove credentials, database/bucket access or permission to read source data.
+
+For an existing TimescaleDB hypertable that must retain nanoseconds, use an
+integer `BIGINT` time dimension corresponding to `time_ns`; a PostgreSQL
+`TIMESTAMPTZ` column has insufficient fractional precision for arbitrary
+nanoseconds. The user selects that existing table, its actual columns and
+write mode. Upsert requires a usable unique constraint that includes every
+hypertable partitioning column and matches the Sink's explicit `conflict_keys`.
+The source schema does not infer chunk size, retention, compression or query
+indexes. Exact value-kind compatibility and target metadata must be checked
+before execution; a synthetic SQL transaction test is not TimescaleDB delivery
+acceptance. See the [Timescale integer-time guidance](https://docs.timescale.com/use-timescale/latest/continuous-aggregates/time/)
+and [hypertable unique-index rules](https://docs.timescale.com/use-timescale/latest/hypertables/hypertables-and-unique-indexes/).
+
+Auto-create is a separate, optional SQL Sink capability. It applies only when
+the user chooses "Create new table" instead of the default existing-table mode.
+The Sink domain generates a read-only plan from a sufficiently determined
+post-processor schema, the user-selected target name, write mode, applicable
+key and index choices, and actual driver/version capabilities. The plan shows
+exact DDL, column types/nullability, constraints, indexes, target identity and
+unresolved choices. Only a plan with no blocking choices can be confirmed and
+applied. Unknown field presence can lead to a nullable column; a NOT NULL
+column needs a demonstrated presence guarantee, target default or explicit
+runtime enforcement. Unknown type or precision cannot become a guessed exact
+mapping. No Source-to-Sink pair owns special creation logic, and ordinary
+Processors never execute DDL.
+
+Applying the plan requires the target account's DDL permission, explicit user
+authorization and a modal second confirmation of that same bound plan. The
+control plane binds tenant, pipeline/configuration revision, Connection identity
+and version, target identity and plan fingerprint; it rechecks current target
+state immediately before applying. The Sink owns dialect-specific DDL and
+read-back verification. A lost response or partial resource creation retains
+its actual outcome for inspection; do not blindly retry or silently delete
+created objects. Saving, previewing and ordinary Run never call this operation.
+The create authorization does not authorize ALTER, TRUNCATE, DROP or data
+deletion. A changed mapping, Connection or target state invalidates the plan.
+
+Table creation settles only target resource preparation. Source snapshot/cursor
+eligibility, target insert/update/upsert effects, replay identity, target commit,
+source ACK and checkpoint recovery retain their independent contracts. A
+structurally compatible table does not establish safe replay or complete sync.
+The current SQL Sink has no production target DDL operation; auto-create and
+richer target metadata presentation remain design and acceptance requirements.
+The PostgreSQL static compatibility check now inspects usable unique indexes
+for explicit-key upsert. The isolated real TimescaleDB fixture verifies refusal
+when the selected existing hypertable has no matching arbiter, then successful
+delivery after the fixture adds the required unique constraint.
+Acceptance must cover the default existing-table path without DDL; required,
+defaulted and generated columns; key and uniqueness mismatches; exact-type
+failures; and stale target metadata. Creation gates must cover missing DDL
+privilege, declined confirmation, plan edits, a table appearing before apply,
+partial creation, lost responses and read-back mismatch. A successful creation
+test does not replace the separate delivery and recovery gates above.
+
+## 13. Raw-to-standard processing with existing tables
+
+
+Raw capture and standardization are ordinary pipeline composition. A deployment
+may use two saved pipelines, `source -> raw table` and `raw table -> processors
+-> standard table`, so that durable source evidence can be replayed while the
+mapping evolves. A source that already emits suitable structured records may
+feed the same processors directly. Neither topology creates a special runtime
+mode, and both use user-selected existing target tables by default. Optional
+target creation remains governed by section 12 and is outside this capability.
+
+Each owner has one bounded responsibility:
+
+- the SQL Source owns source-row discovery, validation of the declared ordered
+  append-only cursor, resume tokens and checkpoint candidates;
+- the JSON Expand processor owns strict bounded JSON parsing, deterministic
+  child paths, preservation of an exact raw-value hash and one-to-many record
+  derivation;
+- Mapping, Lookup and Validate own explicitly configured field conversion,
+  dictionary enrichment and output constraints;
+- the SQL Sink owns binding fields to the selected existing table, target-side
+  validation and commit outcome; and
+- the Runtime coordinates the static DAG, delivery confirmations, ACK and
+  checkpoint transitions without interpreting SQL cursors, JSON paths or a
+  domain standard model.
+
+For an incremental SQL source, `cursor_columns` is an additive alternative to
+the singular `cursor_column`. The configured columns must be two through
+eight distinct selected, non-null signed `Int64` fields, and their set must equal
+the table's complete primary-key column set. Set equality establishes row
+uniqueness while configuration order establishes lexicographic traversal. The
+source uses an exclusive tuple frontier, orders by every configured column and
+stores every cursor value exactly as a decimal integer. The owner must still
+assert `cursor_publication=ordered_append_only`; key metadata alone cannot prove
+publication order. A late or backfilled row whose tuple sorts at or before an
+already confirmed frontier can be missed. This is a bounded polling cursor, not
+change data capture.
+
+### Explicit initial SQL cursor boundary (approved 2026-10-22)
+
+PostgreSQL, SQL Server and MySQL table cursor Sources accept optional
+`cursor_start_after`: an array of canonical signed decimal Int64 strings in
+configured cursor-column order. Its length must equal the complete cursor key;
+the boundary is exclusive and composite keys use the existing lexicographic order.
+This does not extend cursor eligibility, the ordered-append-only contract, or
+Oracle/query/view recovery. Missing configuration preserves the full initial scan.
+
+Only a Source without a stored checkpoint uses this configured lower bound.
+Open, configuration and empty reads must not persist it as an acknowledged
+checkpoint. A compatible checkpoint remains authoritative; adding or changing
+the configured boundary changes the bound definition and cannot overwrite,
+reset or bypass an incompatible checkpoint or unsafe evidence. Omitted new
+configuration preserves the existing fingerprint bytes. Explicit bounds are
+included in the cursor identity and validated against native key ranges before
+business reads. Values remain strings in configuration and the Designer; native
+query parameters use exact signed Int64 values through the existing SQL binder.
+
+Replay reports the configured boundary as `configured_start`, distinct from
+`checkpoint`; it grants no effects, identity, cleanup or automatic recovery proof.
+Saving remains non-executing and the existing run confirmation presents the
+excluded history. There is no automatic MAX, arbitrary WHERE, upper bound,
+CDC, new scheduler or new persistence table in this slice.
+
+PostgreSQL, SQL Server and MySQL table Sources support optional native `follow` reading.
+It requires the existing complete signed-integer primary-key cursor and explicit
+`ordered_append_only` publication contract. `poll_interval_ms` is 10-60000 and
+`max_polls_per_run` is 1-10000; both are required when follow is enabled and
+rejected when it is disabled. The initial query counts as the first poll, including
+an empty result. Empty polls wait without emitting or acknowledging synthetic
+deliveries. After a result is exhausted and all its deliveries are confirmed,
+the same Source queries strictly after the confirmed frontier on its retained
+connection. PostgreSQL holds a bounded read-only transaction and ACCESS SHARE
+relation lock through metadata inspection and result consumption. SQL Server
+uses a READ COMMITTED transaction plus one unordered `TOP (1)` cursor-column
+read with `REPEATABLEREAD,ROWLOCK`: the retained intent lock protects metadata
+without retaining every data row or locking the whole table. The driver does
+not support ReadOnly transactions; only generated SELECTs are executed. Native
+hints that the table/index cannot support fail rather than being dropped. MySQL
+follow requires an InnoDB base table and an explicit read-only READ COMMITTED
+transaction. Metadata checks reuse that same retained transaction, including
+engine, schema and key checks; idle query rounds do not create extra connections.
+A bounded ordinary table read acquires native metadata protection
+before the first and every subsequent engine/schema/key check; protection lasts
+through result consumption. All owners roll back before waiting. SQL Server and
+MySQL follow own tracked transports,
+bounded by each query and the independent cleanup deadline; no dial-time
+absolute timeout is retained across polls. The cleanup deadline covers
+Rows.Close and rollback writes/responses. Cleanup uncertainty stays an error. Every query has its own timeout; idle waits use execution cancellation.
+The query deadline remains active until EOF is observed. For a full batch whose
+EOF has not yet been read, downstream processing and ACK time count toward that
+same deadline.
+Namespace, selected schema and primary-key changes fail closed. Query failure,
+cancel and checkpoint persistence errors do not trigger retries or reset progress.
+The limit ends the execution normally; an Engine restart requires explicit task
+start/recovery under the existing admission rules. Preview remains a separate,
+bounded one-time read with no ACK/checkpoint changes. Oracle does not
+advertise follow. This adds no scheduler or alternative DAG/recovery state.
+
+Correctness does not make an arbitrary cursor order efficient. The source owner
+should provide a B-tree index whose leading columns match `cursor_columns` in
+the configured order. When that order differs from the primary-key definition,
+the additional index avoids repeated full scans or sorts; Planx reports the
+configuration but does not create or infer the index. Selected payload columns
+may be included only after measuring database-specific read and write cost.
+For PostgreSQL, the Source uses a row comparison such as
+`(key_a,key_b) > ($1,$2)` so a matching composite B-tree can serve the frontier
+and ordering directly. MySQL and SQL Server retain the portable expanded
+lexicographic predicate required by their connector contracts.
+
+An existing relational target should store source integer nanoseconds as a
+signed 64-bit integer when exact nanoseconds are required; a microsecond
+database timestamp cannot replace that lineage value. Exact homogeneous JSON
+numbers should use a declared `numeric(precision,scale)` that accepts every
+configured value, while heterogeneous or uninterpreted values remain strings
+until an explicit Mapping converts them. A raw SHA-256 is 32 binary bytes, and
+the deterministic JSON path is text. A replay key normally contains the full
+source primary key plus the child path. On a Timescale hypertable every unique
+index must also satisfy its partition-dimension rules, so the retained source
+time commonly participates in that key. Query-specific secondary indexes, the
+hypertable time dimension and chunk interval remain target administration
+choices based on measured access patterns and ingestion volume; Planx does not
+infer them from sample rows. When multiple source namespaces share one target,
+the target key also needs an explicitly mapped stable namespace or dataset
+field; field names alone do not make identities global across source tables.
+
+One raw row can produce many target rows. Capacity planning must therefore use
+measured expansion ratio as well as source-row rate. `max_rows`, `max_bytes`,
+`max_json_bytes` and `max_depth` bound each execution batch, but they do not
+predict retained target size, index amplification or Timescale chunk growth.
+JSON decoding also stops before retaining more than 1,048,576 value/container
+nodes for one source value, independently of output cardinality.
+
+The PostgreSQL Sink executes one statement per input row by default. An operator
+may explicitly set `statement_batch_rows` from 2 through 1,000, no greater than
+`batch_rows`, for PostgreSQL `insert` or `upsert`. The Sink then emits bounded
+multi-row statements while retaining one transaction for the delivery. It also
+splits a statement before a repeated conflict key, the 65,535-parameter limit
+or eight MiB of converted parameter values. This option changes statement-level
+trigger behavior because a statement trigger runs once for each generated SQL
+statement rather than once for each input row. Targets whose comparison rules,
+including collations, equate different parameter encodings must keep the
+default value of one; a database rejection rolls back the complete delivery.
+
+SQL Server insert also supports this existing option with default one. Opt-in
+2–1,000 uses an existing ordinary table with stable schema and no enabled INSERT
+triggers. Omitted columns retain SQL default/generated-value semantics; volatile
+defaults and generated values need not match row-by-row evaluation or input order.
+It emits direct `INSERT ... OUTPUT 1` from bounded VALUES and checks the
+ordinary-table guard in the same statement. Every native output must match the
+chunk row count; late reads, extra result sets and Close errors prevent COMMIT.
+The complete delivery still uses one transaction and one source confirmation.
+
+SQL Server chunks are capped at 2,000 business parameters and eight MiB of
+converted values. Text, including converted decimal/date/UUID parameters, counts
+two bytes per UTF-16 unit; binary counts its length and other scalars use a
+conservative fixed allowance. Oversized single rows fail without truncation.
+SQL/parameter metadata are bounded by parameter/row counts separately from this
+value-byte estimate. Native connection/transaction/cleanup ownership is selected
+from configuration even for single-row deliveries or tails. Default insert,
+protected update, Unknown COMMIT, ACK and checkpoints retain their existing
+semantics. This option does not add upsert, BulkCopy, automatic DDL or retry.
+
+The derived write identity is the source row's complete primary key followed by
+the JSON child path. JSON expansion may preserve that identity only when every
+input identity field remains unchanged and the configured path field is always
+present and deterministic. Lookup preserves a known identity only when it does
+not overwrite an identity field. Any processor that can change or remove an
+identity field must transform it exactly or mark it unknown. The Sink retains
+its existing rule that keyed replay is unavailable when identity is unknown.
+
+Domain dictionaries, metric identities, unit conversions and the definition of
+the standard model remain configuration or an external domain authority. JSON
+member names and samples do not prove those semantics. A structural acceptance
+fixture may show that records reach an existing standard-shaped table while
+preserving lineage; it must not claim that the fixture establishes an approved
+clinical or industry standard.
+
+## 14. HTTP/SOAP bounded time-window continuation
+
+The existing read-only complete-enumeration Source may opt into `query_window`.
+The endpoint contract must honor a fixed `[lower, upper)` updated-time range,
+complete stable pagination and unique, non-reused source keys. Each execution
+starts its pagination anew within that range. A successful window advances only
+after every page and required Sink has completed and the terminal Source delivery
+is acknowledged through the existing checkpoint store. Empty windows follow the
+same confirmation path. Failure before confirmation retains the previous
+frontier. A checkpoint save with an unknown outcome may have persisted either
+the previous position or its candidate; retain the pending confirmation and
+existing operator recovery rules without overwriting or blindly retrying it.
+
+Bounds are UTC RFC3339 strings aligned to a declared fractional-second precision.
+The first lower bound is configured; subsequent windows start from the confirmed
+frontier minus a bounded lookback, clamped to the configured start. The upper
+bound is at most one configured step ahead and no later than now minus the
+settling delay. The Source binds query parameters, existing JSON string leaves,
+or SOAP arguments; it does not interpolate SQL/expressions or infer a vendor
+change token. Opaque next-URL pagination and redirects are refused in this mode.
+The account/endpoint must satisfy the declared update and lateness contract;
+unchanged update timestamps, deletions and unbounded late publication are outside
+the polling guarantee. Repeated writes still require the existing protected
+PostgreSQL upsert path. This scope text is not implementation or acceptance proof.
+
+
+## 15. Current continuous Source additions
+
+Oracle may use the existing SQL `query_window` under the explicit complete,
+read-only selection contract. Lower and upper parameters retain their native
+DateTime/Timestamp kinds and declared precision 0–9. Capture the execution bound
+before starting the read-only snapshot. Observe the database, session user and
+schema through `SYS_CONTEXT` on the retained connection; no V$ grant is required.
+Reuse `sql.query_window.v1`, terminal confirmation and existing operator recovery.
+This does not add an Oracle primary-key follow mode. Current native acceptance
+uses the authorized XE 11.2.0.2 fixture, not 11.2.0.4 certification.
+
+CSV `read_contract=append_only` reads one regular, confined file with stable,
+unique, non-reused keys and protected repeatable target writes. Complete logical
+records require a final newline. Byte/row limits apply to each round; an oversized
+first pending record fails. `csv.append.v1` binds file identity and exact bounded
+sample ranges. Recheck those ranges, observed length and the confined pathname
+before confirming a new position. Prior history must remain unchanged under the
+publisher contract; sampled evidence is not a full historical edit detector.
+Only all-data-ACK plus terminal ACK saves a changed candidate. An unchanged,
+zero-record round rechecks its evidence and returns EOF without delivery, ACK or
+save. File growth containing an unpublished tail still changes the observed
+length and requires confirmation. No artificial sequence value bypasses the
+existing unchanged-frontier protection. Rotation and copytruncate are unsupported;
+the existing published-snapshot mode remains distinct.
+
+RabbitMQ supports existing classic/quorum queues whose consumer ACK removes
+messages. `stream`, `poll` and `bounded` select consumption modes, not queue types;
+`stream` means continuous consumption through normal idle periods. Native
+RabbitMQ Streams are unsupported: reopening without a persisted stream offset
+can skip messages, and consumer ACK does not remove their history. An observed
+`x-stream-offset` header is rejected before decoding, delivery registration or
+ACK. This guard cannot identify a quiet Stream at startup; operators must verify
+the configured queue type. No management API, topology permission or offset
+state is introduced. See the [official Stream consumption contract](https://www.rabbitmq.com/docs/4.2/streams#consuming).
+
+Poll ends one round at its message cap or own idle timeout,
+then uses the existing task automatic-running interval. Idle EOF keeps the
+channel alive for outstanding target commits and source ACKs. Cancellation,
+parent deadline, disconnect, malformed data and unknown ACK outcomes remain
+failures. Bounded retains exact-count semantics and fails on idle timeout.
+Queue progress belongs to broker ACKs; `rabbitmq.consumer.v1` is a recovery scope,
+not a local offset. Recovery reports and the UI identify broker remaining or
+redelivered messages, retain unknown historical identity and preserve explicit
+operator reconciliation. There is no new automatic reconnect or retry framework.

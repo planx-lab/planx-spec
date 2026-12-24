@@ -21,6 +21,50 @@ consumer/model updates. Old process-only, opaque-only and unconditional
 delivery instructions do not override that scope. Dates, frozen labels,
 approvals and reports are not proof that code or verification exists.
 
+Planx is unreleased and has no historical product versions. Migration of Planx's
+own stored state or configuration is not a current requirement or acceptance
+gate. Retain current-schema initialization, same-version reopen and credential,
+execution and checkpoint safety. Source-to-Sink business-data transformation
+remains in the approved integration scope.
+
+The owner's 2026-10-24 continuous-system completion plan
+sets ongoing collection and transformation as the product completion gate.
+Reuse existing Source algorithms, automatic-run intent, DAG, identity-protected
+writes and recovery. Add configured-condition periodic reads and declared
+time-window continuation in the owning Source, including the necessary consumers
+and UI. Replace superseded branches rather than retaining parallel modes or
+state. CT/CDC and automatic table creation remain deferred. Failure, unknown
+outcomes and unsafe evidence still require explicit operator recovery.
+
+The owner's 2026-10-26 completion instruction covers every currently registered
+Source, not only the most recently completed connector. The same completion plan
+now includes Oracle query-window continuation, append-only single-file CSV
+continuation and RabbitMQ broker-owned polling rounds. Existing PostgreSQL,
+SQL Server, MySQL, HTTP JSON/SOAP and InfluxDB 1.x/2.x modes remain in the
+cross-round regression matrix. Snapshot re-enumeration, file offsets and broker
+acknowledgements retain their distinct meanings. Unsupported file replacement,
+truncation or changed source bindings must fail rather than reset progress.
+The owner's 2026-10-28 release instruction supersedes the packaging pause:
+freeze and commit reviewed changes, run the existing release gates, build the
+Linux amd64 offline package, then validate that package on the designated
+acceptance host for at least 30 minutes. Use read-only SQL Server, HTTP and
+InfluxDB 1.8.10 Sources with the existing PG/TimescaleDB target. Preserve
+the original packages, failures, unsafe states and checkpoints. InfluxDB 2.x
+development and acceptance remain deferred. The instruction was limited to
+that isolated acceptance environment. Production deployment and remote Git
+publication each require separate authorization.
+
+The owner's 2026-10-28 read-only Source instruction removes administrative
+InfluxDB 1.x incarnation probes from durable continuation. Its Connection may
+declare non-secret `source_instance` (Source data version); actual 1.x window
+validation/Open requires it and combines it with readable selected schema and
+the effective principal. Preserve it through ordinary source restarts and
+retention; change it when source data is replaced or rebuilt. It binds only
+checkpoint continuation, never business output or target write identity. A
+same-name replacement without a changed value cannot be detected automatically.
+Changed bindings reject the old checkpoint without clearing or migrating it.
+InfluxDB 2.x keeps its existing observation and permission contract.
+
 ## Ownership
 
 - Official components are builtin-only in Engine domain packages. Generic
@@ -33,16 +77,23 @@ approvals and reports are not proof that code or verification exists.
   remain required. External sessions and flow control stay SDK-owned.
 - Designer uses the HTTP control plane and declared component capabilities.
   Domain validation and typed/CEL execution remain backend responsibilities.
+  Its single active source is Engine `web/` under ADR-020; the original Designer
+  checkout is a historical snapshot, not a build input. Other repos stay separate.
 - Connection configuration has one structured product form with user-managed
   credentials and encrypted backend persistence. No per-connection redeployment
-  or external secret provisioning is required. Interim DSN references migrate
-  once; do not maintain a second long-term configuration mode.
+  or external secret provisioning is required. Do not maintain a second
+  long-term configuration mode.
 - Connection parameters and credentials cannot change while dependent work can
   use them. Block dependent starts, stop every active dependent execution and
   confirm quiescence before an atomic change. Invalidate all dependent evidence
   and require new runs; do not erase commit/checkpoint history.
 - Views are required source objects across supported SQL databases, with
   database-specific real acceptance. Read support does not imply write support.
+- Source collection must use ordinary read/consume permissions for its selected
+  resources. Do not require source administrator access for collection or its
+  identity checks. Where those permissions cannot prove source replacement,
+  use an explicitly reviewed source contract and state its detection limits;
+  a permission failure must not silently weaken the checks.
 
 ## Control plane contract
 
@@ -54,9 +105,54 @@ fields or implicit topology rewrites. Component config stays opaque to generic
 control-plane scheduling; the builtin factory or external plugin validates it.
 The Resolver alone derives RuntimePipelinePlan.
 
+The owner-approved explicit input/enrichment plan
+defines `input_mode`: Processor/Sink default to `single`; multiple incoming edges
+require explicit `append`. Source declares no input mode. Apply this structural
+rule before resource resolution/Open on every execution route, independently of
+schema knowledge or analysis budget. Draft saving remains non-executing.
+Bounded Lookup enrichment belongs to the Lookup domain; it adds fields to each
+original record without adding a Workflow resource, nested DAG or generic scheduler.
+
 Do not put paths, sessions, protocol addresses or execution identity into the
 authoring specification. Saving configuration and starting execution must not be
 confused.
+
+The owner-approved single-execution stop is
+`POST /api/executions/{executionID}/stop?tenantId=...`. The Coordinator keeps only
+an active tenant/execution cancellation index, registered after durable acceptance
+and before launch, removed after final persistence attempts. HTTP 202 acknowledges
+the cancellation request; existing execution reads report the actual result.
+Reuse Runtime cancellation and cleanup. Do not synthesize a terminal state, release
+resource leases, clear unsafe/checkpoint evidence, or assert rollback from a stop
+request. Missing local cancellation ownership must be reported explicitly.
+
+The owner-approved automatic-run scope
+adds explicit, revision/Connection-bound task intent in the control plane.
+Only durably successful bounded executions continue after a fixed delay through
+ordinary admission and durable request deduplication. Saving never enables it;
+disabling prevents the next launch without cancelling the current execution.
+Failure, uncertainty or binding changes pause for an operator. This does not
+authorize a generic scheduler, automatic retry/reconciliation or Runtime changes.
+HTTP opt-in complete read-only enumeration carries stable source identity and
+restarts at the configured first page; HTTP and Influx window replay remain
+Source-owned assessments under the existing manual reconciliation contract.
+Sources that re-enumerate require every Sink's pure repeatable-write check;
+the current approved path is PostgreSQL source-identity-protected upsert.
+Factory declarations do not prove target trigger effects or grant recovery.
+
+The HTTP/SOAP time-window continuation slice in the current completion plan
+optionally binds a complete half-open updated-time selection to each execution.
+Reuse Source-owned terminal ACK/checkpoint persistence and existing manual
+confirmation recovery; page cursors do not become cross-run change tokens.
+Only a complete acknowledged window advances progress. Unknown checkpoint saves
+may leave previous or candidate bytes and retain their pending/unsafe evidence.
+The endpoint's update, pagination and lateness contract remains explicit.
+
+The owner-approved HTTP JSON body pagination scope
+adds a Source-owned query/body parameter location using existing exact JSON
+Pointers and page/cursor semantics. It reuses the current complete-read identity,
+repeatable-target and manual recovery contracts. It does not grant POST preview,
+durable HTTP page checkpoints or automatic replay after failure.
 
 ## Data and delivery
 
@@ -67,6 +163,16 @@ ADR-017. Do not introduce private copied codecs or another expression runtime.
 Keep target commit, source confirmation, checkpoint/recovery state and resource
 release distinct. Unknown outcomes remain unknown. An upsert label, ACK call,
 passing build or sample is not an end-to-end delivery guarantee.
+
+The owner-approved manual replay recovery scope
+adds an explicit operator-reconciled, single-execution replay action for the same
+saved definition and supported Source contract. Ordinary unsafe admission stays
+blocked. A pure Source-owned assessment does not prove live identity or effects.
+Keep machine evidence separate from operator assertions; missing historical
+identity/cleanup evidence stays unknown. Persist the bounded recovery decision
+inside the immutable execution definition in the same acceptance transaction.
+Never clear unsafe/checkpoints on authorization or grant clean-admission proof to
+an unsafe-admitted attempt. Existing confirmation-pending recovery stays separate.
 
 ## Changes and cleanup
 

@@ -21,7 +21,8 @@ You MUST NOT:
 
 1. Invent new architectures or abstractions
 2. Merge Engine, SDK, and Plugin responsibilities
-3. Create monorepos
+3. Consolidate repositories outside the owner-approved Designer import into
+   `planx-engine/web/` ([ADR-020](adr/020-designer-source-in-engine.md))
 4. Restructure directories outside the approved implementation scope
 5. Break the template's single-binary, boilerplate-entrypoint and SPI/runtime
    ownership contract; necessary approved template/consumer updates remain allowed

@@ -1,18 +1,19 @@
 PLANX 4.0 REPOSITORY LAYOUT
 
-Authority: adr/017-builtin-typed-data-integration.md and its approved brief.
+Authority: adr/017-builtin-typed-data-integration.md and its approved brief;
+Designer source placement is amended by adr/020-designer-source-in-engine.md.
 This local org workspace has Git metadata but is not a Go module. Each retained
-product repository remains independent; run Git/build commands in the intended checkout. Official builtin integration does not require new
-database repositories or a monorepo migration.
+product repository remains independent; run Git/build commands in the intended
+checkout. Designer moves into Engine/web under the owner's 2026-10-24 approval.
+Other repositories are not consolidated.
 
 ## Current local repositories
 
 planx-spec                         Canonical specifications, ADRs and acceptance
 planx-proto                        External plugin protocol and generated bindings
 planx-common                       Engine-side infrastructure utilities
-planx-engine                       DAG orchestration and official builtin domains
+planx-engine                       DAG, builtin domains and Designer source in web/
 planx-sdk-go                       Public typed data/SPI and external SDK runtime
-planx-designer                     Unified design and monitoring frontend
 planx-plugin-template-go           Genuine external connector template
 planx-plugin-processor-passthrough Protected external protocol regression
 planx-plugin-sink-stdout           Protected external protocol regression
@@ -34,8 +35,15 @@ unused SDK/template repositories in this workspace.
   itself through Discover. No YAML manifests or separate per-component binaries.
 - Builtin and external components share one Catalog, Resolver and DAG Runtime.
   Preserve existing plugin_id/component_id references.
-- Designer owns the single UI. Engine embeds its built assets for distribution;
-  it does not maintain another frontend source implementation.
+- Designer in planx-engine/web owns the single UI. Engine embeds its built assets
+  for distribution; it does not maintain another frontend source implementation.
+
+## Designer source consolidation, 2026-10-24
+
+ADR-020 approves importing Designer's original history and tree into Engine/web.
+Keep the original planx-designer local checkout unchanged as a historical snapshot;
+it is not an active repository or build input. Preserve its tests, original
+packages, failure evidence and licenses. Remote archival/deletion is not authorized.
 
 ## Completed local retirement, 2026-09-09
 
@@ -49,7 +57,7 @@ planx-engine/docs/legacy-official-assets-review.md. Remote repositories were not
 archived, deleted, pushed or released by this task.
 
 Do not recreate these repositories as build prerequisites or dual official
-implementations. Do not delete the nine retained repositories merely because
+implementations. Do not delete retained repositories merely because
 they are separate repositories.
 
 ## Further changes

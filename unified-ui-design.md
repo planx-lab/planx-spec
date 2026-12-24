@@ -8,13 +8,14 @@ Actual verification belongs in the
 
 ## 1. Product ownership
 
-Planx has one maintained frontend in planx-designer for building integrations and
+Planx has one maintained frontend in planx-engine/web for building integrations and
 observing execution. Engine embeds its built assets for local distribution.
 The old Admin app and placeholder frontend are not parallel products.
 
 This replaces the earlier three-frontend problem statement, dark-first/top-tab
 proposal and completed migration checklist. It does not reopen framework,
-runtime, expression-language or repository choices.
+runtime or expression-language choices. Source placement is amended by
+[ADR-020](adr/020-designer-source-in-engine.md).
 
 ## 2. Constraints
 
@@ -34,9 +35,10 @@ Designer produces static assets for the Engine build. Engine serves those
 assets rather than importing frontend runtime logic. Development may use Vite;
 packaged distribution does not require a second frontend process.
 
-Keeping Go and frontend source in independent repositories does not require two
-products or two user entry points. Repository consolidation is not a prerequisite
-for the database workflow and is not authorized by this documentation cleanup.
+The owner approved Designer source consolidation into `planx-engine/web/` on
+2026-10-24 (ADR-020). Keep independent frontend tooling and the HTTP boundary;
+frontend and Engine releases use the same Engine commit. The original Designer
+checkout is retained as history, not a fallback source for builds.
 
 ### 3.2 Routing
 
@@ -59,17 +61,46 @@ version requires a real contract change, not merely changing a constant.
 Admin capabilities are maintained in Designer. The old planx-admin local
 repository was removed after reviewed replacement and history preservation.
 [Repository disposition](planx-repo-layout.lock) and the
-[asset review](../planx-engine/docs/legacy-official-assets-review.md) own the
+asset review own the
 evidence. Remote archive/delete remains a separately authorized operation.
 
 ## 4. Workbench
 
 ### 4.1 Visual direction
 
-Preserve the accepted Logo, sage/cream palette, professional step navigation,
-adjustable configuration/data split and expandable wide data area. Do not
-reintroduce A/B/C variants, the old dark-first palette or an additional UI
-prototype as a maintained product.
+Preserve the accepted Logo, professional step navigation, adjustable
+configuration/data split and expandable wide data area. The owner authorized
+full palette selection and switchable themes on 2026-10-09; the earlier
+sage/cream color restriction is superseded. Keep temporary style-choice
+previews separate from shipped product flows. The owner approved Professional
+blue as the default, with Graphite, Forest,
+Midnight and Follow system available from the navigation footer. Follow system
+uses Professional blue in light mode and Midnight in dark mode.
+
+The owner authorized palette, button, style and layout redesign on 2026-10-03
+for usability. Judge revisions by the integration implementer who understands
+basic SQL and the operator who must inspect tasks and failures. Keep brand
+identity recognizable while allowing visual refinement. Normal text needs at
+least 4.5:1 contrast; use semantic secondary-text colors instead of translucent
+foreground text. Primary controls and table content use readable type, and
+small-screen targets need enough space for reliable touch. Keep navigation
+labels visible, distinguish draft Save from confirmed Run, disclose detailed
+validation on demand and preserve complete values/errors in accessible detail.
+Wide record tables may scroll inside a named, keyboard-accessible region.
+Visual layout changes must not read samples, change task definitions or expire
+valid data evidence.
+
+The 2026-10-09 readability correction first strengthens the current palette
+with opaque body/secondary text and visible control boundaries. Each theme
+must use its own readable surface/text pairs. Reserve saturated colors for
+actions, selection and status. Keep status meanings independent of the theme's
+primary action color.
+Disabled action labels remain readable on a distinct neutral surface. Buttons
+retain their icons and complete labels; action groups wrap as units, node-kind
+badges size to the selected language, and shell controls fit a 320px viewport.
+Long data-dependent action labels may wrap inside their available width. Verify
+both English and Simplified Chinese in the actual browser, including narrow
+configuration panels and hover/disabled states.
 
 ### 4.2 Information architecture
 
@@ -80,6 +111,182 @@ should not need to understand OS processes, SDK internals or component IDs.
 The static DAG remains the actual execution structure. Navigation order is not
 permission to flatten branches or replace declared edges. Unsupported bounded
 preview paths must be explained without changing full execution semantics.
+
+Operator refinements place connection and business-object configuration before
+optional node identity settings. Forms keep Catalog field labels, types and
+validation semantics; optional configuration may be disclosed without removing
+its controls or authored values. Monitoring presents the execution result and
+complete failure reason before low-level timing/transport details. Commit counts,
+source confirmation and local cleanup remain separately named, exact observations;
+missing measurements never become zero or inferred success.
+
+Tenant text edits are local until an explicit Apply or Enter. Applying keeps the
+existing tenant-bound editor and query lifecycle; it does not save or run work.
+Mobile navigation has bounded focus, Escape/close controls and focus restoration.
+Task-list rows retain table semantics with independent expand buttons; small-screen
+summaries expose task identity, status and operation entries without requiring
+horizontal scrolling. Full record/diagnostic tables retain keyboard scrolling.
+
+Task observations name the latest execution result separately from automatic
+continuation. Reuse the existing `AutomaticRunView`; disabled authorization is
+paused even when its current execution is still running. Waiting exposes the
+next time, attention exposes the recorded diagnostic and existing execution link.
+Unavailable observations never become manual or healthy. List/detail reads do
+not authorize, stop or recover work and do not probe connections. The existing
+tenant/page list poll owns refresh; rows do not keep another automatic state.
+
+User-facing copy uses concise, consistent operator terms. Persistent help
+explains the current action, result or next step; shared boundaries are stated
+once. For a selected Sink, schema derivation, target comparison and checking
+come first; optional samples remain mounted in a native disclosure so hiding them
+does not discard input or evidence. Unsupported previews have one capability
+message rather than unusable controls. Upsert-key guidance belongs to upsert mode.
+Catalog labels and descriptions own field vocabulary. Protocol details, raw
+schema and complete diagnostics remain accessible in existing disclosures.
+Warnings about unknown outcomes, connection-change impact and exact data remain
+explicit where they affect decisions. Disclosure changes never trigger resource
+operations or weaken backend validation.
+
+The owner's 2026-10-09 DAG workbench review makes Flow editor the default
+working context. The graph and the selected object's configuration share the
+workspace. Samples and structure is a separate wide inspection view of the same
+selection; expanding either panel preserves its draft/evidence and the graph
+viewport. There are at most two working panels. Hidden canvases release keyboard
+listeners; their viewport remains owned by the workbench across view changes.
+
+The component selector locates existing nodes, grouped by role with the Catalog
+function and node name. It is not an execution-order list. Selection of no node,
+an edge or multiple graph objects must not silently edit the Source. Show direct
+upstream/downstream relations from authored edges, with keyboard-accessible
+navigation and insertion. The graph and configuration use the same selection.
+
+Adding an unconnected component, adding a downstream component/branch, and
+inserting a processor on a chosen edge are explicit, distinct actions. The picker
+shows the affected node/edge before selection and limits roles accordingly. An
+existing Source cannot be replaced through Add component. Downstream addition and
+edge insertion each update nodes, edges and undo history atomically. Other edges,
+handles and drafts remain intact. Fan-out sends output to downstream nodes under
+the existing DAG contract; it does not introduce conditional routing or joins.
+Unsupported sample paths remain explicit and do not invalidate the whole DAG.
+
+Configuration and data expansion/collapse controls live in their own card
+headers. The adjustable width reset stays beside configuration expansion.
+Language and appearance remain paired in the left navigation footer, including
+mobile navigation. Catalog function names distinguish processors; package
+identity is secondary. Existing themes, Connection dialogs and schema forms stay
+shared. This refinement supersedes the default configuration-first layout,
+while retaining its wide data area and the prior control-placement corrections.
+
+Creating or editing a Connection uses a separate dialog with keyboard focus
+containment, Escape/close controls and return focus. It preserves the existing
+explicit credential actions, impact review and unknown-save handling. An optional
+Connection Catalog `visibleWhen: {field, equals}` declares applicability to one
+non-secret enumerated selector. The general form uses that metadata to show the
+selected version's fields; it contains no database-specific field list. Switching
+a new connection's variant discards locally entered inactive credentials and
+submits only applicable parameters, with explicit actions for all declared secrets.
+The Catalog marks version selectors with `immutable: true`; a saved protocol
+version remains fixed. Authentication selectors remain editable through the
+existing credential actions and impact review. Required fields apply only to
+the selected variant; domain validation still checks the entire resource. Visibility is display metadata, not a replacement for domain
+validation or permission to execute resource operations.
+
+The same builtin Factory may publish optional HTTP Catalog `formHints`, keyed
+by declared field paths (`operations.from` denotes an array item's property).
+Hints identify advanced fields, multiline input, exact JSON value/scalar shape,
+supported record kinds and sibling applicability/requiredness. Optional
+`stringItems: true` selects ordered string-list editing for a plain ARRAY;
+it does not change stored values or domain validation. Reuse the existing array
+editor and JSON entry point. Route by declared metadata, not current values;
+imported non-string values remain in the same JSON editor after repair until
+the user explicitly returns to the form. Preserve order, exact text, duplicates,
+missing/NULL/empty distinctions and unapplied drafts. Conditions use
+bounded scalar equality/absence, not executable expressions. Shared forms show
+business fields in their declared order and keep resource limits in the advanced
+section. Imported inapplicable values remain visible with a diagnostic; an
+explicit selector edit removes newly inapplicable/conflicting values in the
+same undoable configuration change. No hidden configuration copy is retained.
+Undeclared external `connection_ref` strings remain ordinary strings; managed
+Connection controls require an explicit component Connection declaration.
+
+The selected node's authored edges and `input_mode` determine visible input
+semantics. Broadcast sends records to every successor. Processor/Sink default to
+Single input; multiple incoming edges require explicit Append records. Append
+retains duplicates in declared edge order and does not merge fields. Display the
+mode for multiple incoming edges or an authored append, including after only one
+edge remains. Drafts retain incomplete graphs; execution validates before I/O.
+Do not silently infer append, discard edges or rewrite topology.
+
+Pipeline is the single flow resource; a node is saved component configuration,
+while an Execution creates runtime instances. Graph branches/paths describe the
+existing graph. Field enrichment explicitly supplements original records;
+concurrency controls name the work unit. Use these meanings consistently in the
+Catalog, graph, forms, diagnostics and en/zh-Hans resources. No extra Workflow
+resource, generic Parallel/Branch container or virtual child execution is added.
+
+The bounded Lookup enrichment node contains 2..4 lookup items in one canonical
+`config.lookups` array. Show an item list and a flat selected-item form with the
+existing SchemaForm, managed Connection and exact-value controls. Organize the
+form around lookup source and returned field to new output field. The node can
+show its item count; its advanced Lookup concurrency control limits simultaneous
+items. Child schema/hints come from this component's Factory and prohibit field
+overwrite. Only the selected item ID is local selection state. Item changes,
+selection/reorder/delete and late Connection responses retain existing draft,
+undo/redo, tenant/version and evidence-invalidation protections. Validation and
+preview belong to the real parent node. Router and complete branch preview
+remain deferred. Configuration entered is distinct from validated.
+
+### 4.2.1 Interface languages
+
+The owner delegated the language decision on 2026-10-04 and approved the
+researched independent language-pack proposal
+on 2026-10-05. English (`en`) is the default interface. Ship complete English
+and Simplified Chinese (`zh-Hans`) resources. An explicit language selector
+remembers the browser choice; browser language detection does not override it.
+Map the unpublished `zh-CN` preference to `zh-Hans`; no business migration.
+
+Navigation, actions, state labels, help/validation, accessibility labels and
+builtin Catalog descriptions follow the selected language consistently. Set
+`html.lang` and display dates without changing the timezone or exact data.
+Switching preserves drafts, invalid inputs, undo, tenant, connections, active
+executions and metadata evidence; it performs no business operation.
+
+Keep protocol names, configuration keys/enums, SQL/CEL, user names/data and
+original diagnostics intact. Translate local summaries at render time. The
+single Engine Catalog owns builtin vocabulary and legal text locations;
+Designer applies a generic display projection without changing original
+metadata or evidence fingerprints. External self-descriptions remain intact.
+
+Use stable semantic UI message IDs and local UTF-8 JSON resources with
+`formatVersion`, `locale`, `name`, `direction`, `packVersion`, separate UI/Catalog
+`sourceRevision` summaries, `ui` and `catalog`. Packs contain text only. First
+release supports tested LTR layouts. Complete local resources remain embedded;
+valid installed packs replace a locale as a whole. Reject missing/empty messages,
+parameter/plural mismatches, illegal Catalog locations and incompatible summaries.
+Use locale-specific plural categories for bounded UI counts; preserve business
+Int64/Decimal/counters as exact text. Do not mix languages through per-key fallback.
+
+UI messages use named interpolation: `{{name}}`, with identifiers matching
+`[A-Za-z][A-Za-z0-9_.]*` and optional ASCII space, tab, CR or LF around the
+identifier. Compare unique parameter names, allowing repetition and reordering.
+Reject malformed delimiters, unescaped interpolation and nested `$t(...)` calls.
+Every English plural branch requires `count` and the same parameter names;
+translations provide the selected locale's complete categories. Whitespace-only
+text includes Unicode White_Space and U+FEFF. Catalog help remains plain display
+text, with its recognized parameter names preserved. The explicit
+[Go/TypeScript message check](scripts/check-language-message-contract.mjs) uses
+[one acceptance table](testdata/language-message-contract.json); ordinary owning
+module builds and tests remain independent of this integration check.
+
+Read-only `/api/languages` and `/api/languages/{locale}` use the existing management
+boundary. Read installed resources only for language requests, with size and
+path bounds. Directory updates use atomic replacement. Return the actual valid
+package, source and safe fallback reason; bad candidates must not appear enabled.
+Browsers validate their compiled UI summary and ignore late switch responses.
+Updating text requires neither application/image rebuild nor Engine restart;
+existing pages retain validated resources. No watcher, automatic updater,
+marketplace, translation service, runtime LLM or network dependency is required.
+See the approved proposal for installation, compatibility and acceptance details.
 
 ### 4.3 Operation logic
 
@@ -122,6 +329,17 @@ topology and showing validation separately. Starting requires full validation,
 a confirmed saved revision/resource binding and a stable run-request identity;
 a lost response must not turn a repeated intent into another execution.
 
+Execution details offer Stop only for PENDING/RUNNING executions, with one brief
+confirmation. A 202 response means Stop requested; keep polling the existing
+execution state for the actual result. Preserve committed data and delivery,
+checkpoint, unsafe and cleanup evidence. A terminal result is not overwritten.
+
+The approved manual replay recovery
+keeps definite `409/recovery_blocked` rejection separate from uncertain responses.
+Failed execution details show local recovery facts, require scoped manual
+reconciliation and a second confirmation, and retain the original failed record.
+Reposting an unresolved submission keeps its complete original intent.
+
 Validate, test connection, read sample, process sample and check compatibility
 are distinct explicit operations. Show each action's scope; successful samples
 do not authorize writes or prove complete-source delivery. Current source and
@@ -130,6 +348,136 @@ historical delivery evidence remain separate from these remaining requirements.
 Mapping, CEL, Lookup, Validate and Filter are reusable nodes, not a mandatory
 fixed sequence for every pipeline. Lookup remains an auxiliary resource, not
 another main Source.
+
+### 4.3.1 Target selection and field mapping
+
+The default Sink journey selects an existing target. A SQL Sink selects a
+Connection and existing table. An HTTP Sink selects a Connection, endpoint path
+and method, then declares the request contract supported by that Sink. A message
+Sink selects its destination and message format. The target selector must follow
+the component's declared capabilities; it must not present every target as a
+database table. The current HTTP Sink sends JSON arrays of records; a declared
+request contract does not add arbitrary nested request binding.
+
+For each Sink, show the output fields of its actual upstream DAG path beside the
+selected target's fields or request paths. The comparison view edits the existing
+Mapping node operations and Sink configuration. It does not save a second mapping
+model or infer a linear path from canvas position. Keep target-specific settings,
+such as SQL write mode, HTTP response conditions and message routing, in their
+own Sink forms. A direct compatible edge needs no mandatory Mapping node.
+
+Label each structure as discovered from the target, declared by the user,
+derived from component configuration or observed in a bounded sample. A sample
+does not establish a durable output contract. Show static match, incompatible,
+needs user choice and insufficient evidence separately. Field type/nullability,
+field presence, target constraints, write mode, source progress and replay safety
+are separate checks; a static field match is not a delivery guarantee. A remote
+HTTP request contract is not marked verified merely because its declared fields
+match, and a connection HEAD probe does not test a business write.
+
+For the builtin HTTP Sink, the comparison shows the actual upstream declared or sampled
+fields beside the optional expected `record.Schema` declared in that Sink's
+existing configuration. It labels the outgoing body as a JSON array of records,
+shows the configured method, relative path and accepted status codes, and never
+claims that the schema came from the remote API. Without an expected schema,
+the remote request contract remains unknown. The backend static check covers
+the local JSON encoder and exact equality to an expected schema when one is
+declared; it does not send a business request or prove remote acceptance.
+The shared declared-schema comparison highlights missing, extra, type metadata,
+nullability and field-order differences in the selected upstream evidence. It is
+only a top-level local display; nested structure and values remain subject to
+the backend check.
+
+For the builtin RabbitMQ Sink, the same comparison shows upstream declared or sampled
+fields beside the required `record.Schema` declared in the existing Sink
+configuration. It shows the configured message format, exchange and routing
+key without claiming broker-side schema discovery. The backend requires exact
+schema equality and validates encoded values and message bounds at runtime.
+Publisher confirmation does not prove routing, consumer receipt or downstream
+commit. The comparison does not add a separate message mapping model.
+
+For SQL targets, the comparison explicitly reads an existing target's columns and places
+them beside fields derived from configuration or observed in a bounded Source
+or processed sample. An explicit backend static check can attach field and schema-level issues
+to that view; the discovery and check are separate metadata reads. Optional SQL
+target metadata displays discovered default/generated/identity policy and, for
+PostgreSQL, usable upsert key sets when completeness is reported. Missing
+metadata stays unknown. For a PostgreSQL Sink configured for upsert, the view
+compares `conflict_keys` with a complete discovered key set by exact column set
+and labels the result as a read-only target-key hint tied to the last discovery.
+Incomplete key discovery cannot produce a positive or negative hint. Changing
+Sink configuration invalidates the discovered evidence. The hint does not
+establish input key presence, non-NULL values or write success; the backend
+static check remains authoritative. For a builtin PostgreSQL Sink in upsert
+mode, the user may select one key from a complete discovered usable-key list
+for the existing `conflict_keys` config. An explicit Sink `columns` list must
+include every chosen key column. This invalidates target discovery and
+compatibility evidence; it does not choose a key automatically or prove input
+key values. Equal names are candidates only. The separate **推导上游结构** action
+submits the entire canonical DAG to `/api/pipeline-schema` and selects this
+Sink's input contract. Pure owners include Influx, declared HTTP JSON/SOAP and RabbitMQ Source contracts, Typed Records and Lookup. Undescribed external
+components and unproved schemas remain unknown. Incompatible known input
+schemas return `invalid/input_schemas_differ` with the merge `nodeId` and its
+conflicting `sourceNodeIds`, retained through downstream nodes. Unknown inputs
+do not hide an incompatibility already proved between known inputs. The UI
+shows that origin and lets the user select the affected node. The same pure
+analysis rejects known invalid schemas before run admission/resource opening;
+incomplete drafts can still be saved. Runtime schema checks remain mandatory.
+Known results need no source row and explicitly label configuration provenance,
+NULL allowance and separate guaranteed/unknown field presence. The action does
+not inspect a remote source schema or prove that source data exists. Target
+discovery, compatibility and runtime delivery remain separate actions.
+
+There is no automatic schema request. The client validates the result's scope,
+tenant, fingerprint, complete Sink set and contract shape. Tenant, pipeline
+name, path/config, Catalog, observed Connection revision or input evidence changes
+discard old results, cancel outstanding requests and clear compatibility.
+Unknown/invalid derivation does not become a positive result; a separately valid
+sample can still be used with its own sample label.
+
+When the last processor on the resolved single configuration path is a builtin Mapping
+node, the view may append a user-chosen `rename` operation for a field in the
+current declared or sampled input schema and a currently unmatched target field.
+Target fields come from discovered SQL metadata or the HTTP/message Sink's existing
+user-declared schema. Preview capability is not a prerequisite. This writes to
+that Mapping node's existing `operations` config. It does not infer a conversion, add a
+Mapping node automatically, or claim the field type is accepted by the
+target. If the resolved path is a direct Source-to-Sink edge and the Catalog
+confirms a builtin Mapping component with `rename`, a user-selected field pair
+may insert a configured Mapping node on that edge in one undoable graph edit.
+Other edges remain intact; a direct compatible edge stays direct. Changing the
+Mapping config or path invalidates the processed sample and target evidence.
+
+For builtin SQL Sinks whose Catalog declares an array `columns` field, the
+comparison also shows each target column's explicit Sink selection. For insert
+and upsert, an omitted non-null target column is flagged as required only
+when complete discovered write-policy metadata shows no default, identity or
+generation. Update mode leaves unselected target columns unchanged. Missing
+policy metadata stays unknown. Configured names absent from the discovered
+target are shown exactly; an absent or empty `columns` list retains the
+component's runtime default rather than implying that all target columns are
+selected. For update and upsert, conflict keys absent from an explicit
+`columns` selection are reported separately from target unique-key
+availability. After explicitly discovering the existing table, the user may
+stage a manual target-column selection and apply it to this Sink's existing
+`columns` configuration. The view does not fill columns from a bounded sample.
+Configured names absent from the discovered table must be removed before
+applying; an empty explicit selection cannot replace the component's input-field
+default, which remains available as a separate choice.
+Before appending a Mapping rename, an explicit Sink selection must include the
+new target name and omit the old source name. Applying a selection invalidates
+discovery and compatibility evidence. These are configuration and
+target-metadata hints, not a replacement for the explicit backend compatibility
+check or runtime value validation.
+
+Only a database Sink that declares target-creation support may show an optional
+"Create new table" choice. "Use existing table" stays selected by default. The
+creation choice requires a concrete read-only plan, the target account's required
+DDL privileges, user authorization and a modal second confirmation of the shown
+table, fields, keys, indexes and DDL. After creation, read back and verify the
+actual target before allowing data writes. Saving, previewing and ordinary Run
+never create or alter a target. This authorization does not cover ALTER, TRUNCATE
+or DROP. Target and Connection changes invalidate the plan and its confirmation.
 
 ### 4.4 Behavioral details
 
