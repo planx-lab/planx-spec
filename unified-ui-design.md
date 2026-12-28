@@ -143,6 +143,18 @@ Unavailable observations never become manual or healthy. List/detail reads do
 not authorize, stop or recover work and do not probe connections. The existing
 tenant/page list poll owns refresh; rows do not keep another automatic state.
 
+Show the read scope separately from automatic execution. Explain what a
+manual run reads, which position the next round uses and when it starts.
+For SQL Server distinguish ordered appends from edits behind the cursor.
+For InfluxDB flag a fixed end even when automatic running is available.
+Following new points requires windows, a publication delay, polling and a
+per-round limit. Reuse the existing source parameters and explicit automatic
+authorization. Changing the read scope never enables execution.
+Label the scope as the editor configuration when the observed automatic
+state does not identify its revision. Warn that switching between fixed
+windows and follow invalidates an existing InfluxDB checkpoint. Preserve
+unapplied drafts when navigating to a source field.
+
 Task search and automatic-run filters apply across the current tenant before
 counting and pagination. `GET /api/pipelines` accepts an optional `q` (trimmed
 literal substring of the name or ID, up to 256 characters, case-insensitive for

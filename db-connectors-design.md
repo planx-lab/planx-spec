@@ -420,6 +420,22 @@ a new run ID or upsert name does not make replay safe. Reopened Lookup
 may read new dimensions, so neither its resource_version label nor a snapshot ID
 proves reproducible historical enrichment.
 
+For a confirmed checkpoint, the two local recovery-state writes around
+component cleanup share SQLite with other tasks. Each may spend up to
+15 seconds waiting for the resource lock and the writer connection. After
+acquiring the lock, an expired wait must stop before starting a transaction.
+Each transaction has at most 5 seconds, subject to the caller's earlier
+deadline. This is an admission limit, not a guarantee that a mutex waiter
+will return immediately. Component Close keeps its separate 5-second limit.
+This does not retry a transaction, write, or ACK. If the cleanup fence or
+restoration fails, the existing recovery protections still apply.
+Without a confirmed frontier the ordinary 5-second finish limit applies.
+If the pre-close fence cannot be persisted, do not invoke owner Close.
+Cancel the execution, report `cleanup=uncertain` and retain the reservation
+until process shutdown. A subsequent Stop cannot bypass the failed fence.
+If storage remains unavailable, the last durable clean point still refers
+to an idle confirmed window with no subsequent write or Close in progress.
+
 ### Approved continuation clarification, 2026-09-11
 
 Preserve records whose required targets have confirmed commit, including their
@@ -728,6 +744,34 @@ Connection binding or observed schema rejects the old checkpoint without clearin
 or migrating it. The value affects checkpoint continuation only: business output,
 WriteIdentity and target Mapping stay unchanged.
 
+Each 1.x observation requests field and tag keys together. The first GET
+checks anonymous visibility. A 401 here is expected for a protected database.
+The second GET uses the configured account. If both return metadata they
+must agree. Each window checks before and after reading and checks again
+before saving progress, since a target transaction may outlive a change of
+source. A successful target commit proves only the write. A failed check
+does not undo the write or advance the checkpoint. Do not replay the write
+to repair the check.
+
+For windowed 1.x Sources in the same Engine catalog, space outbound request
+starts to the same host and port at least 4 ms apart (up to 250 starts/s).
+The budget covers the probe, metadata including retries, and data reads.
+Only request admission waits. Network I/O, processing and commits still
+run concurrently. Waiting consumes the original request deadline and honors
+cancellation. Keep only timing state while readers overlap. Never share
+credentials, responses or progress. Single reads, discovery, writes and 2.x
+are unchanged. Different aliases and separate engines have independent
+budgets. Size windows so the available rate can keep up with published data.
+
+During a 1.x observation, each failed metadata GET may be repeated once on
+a transient failure before receiving headers or HTTP 408, 429, 502, 503 or 504. Both attempts
+and the wait share the original request deadline and caller cancellation.
+Respect Retry-After or stop if it exceeds the short wait budget. Never retry
+invalid credentials, inconsistent metadata, changed identity, malformed or
+oversized responses, a cancelled read, a write or a checkpoint save through
+this path. Report the execution stage and a fixed diagnostic identifying the
+failed check and failure class without request data or credentials.
+
 InfluxDB 1.x exposes no reliable database incarnation ID through ordinary READ
 access. A same-name replacement or rebuild that preserves schema and principal
 cannot be detected automatically when the operator leaves `source_instance`
@@ -788,8 +832,13 @@ publication time. InfluxDB's query API does not enforce that promise; writes
 arriving after a window is checkpointed may be missed. An interrupted run may
 resume from its durably confirmed frontier under the conditions above; an
 unconfirmed write, ACK or cleanup still requires the existing recovery gate.
-Automatic task relaunch after process restart and unbounded lossless continuous
-capture are not claimed.
+Tasks with separate identities may read different measurements or disjoint
+ranges of one measurement concurrently. They own independent checkpoints.
+Do not use a shared target without defining how overlapping writes are handled.
+Automatic running repeats successful rounds after the configured interval
+(10 to 86,400 seconds). It preserves the configured end unless follow is
+enabled. Restart may continue an authorized waiting task with unchanged
+bindings and a safe checkpoint. Failed or uncertain executions need review.
 
 The independent Source preview reads only when the complete selected initial
 window fits its smaller row/byte limits; an oversized window reports a limit
@@ -948,8 +997,11 @@ EOF has not yet been read, downstream processing and ACK time count toward that
 same deadline.
 Namespace, selected schema and primary-key changes fail closed. Query failure,
 cancel and checkpoint persistence errors do not trigger retries or reset progress.
-The limit ends the execution normally; an Engine restart requires explicit task
-start/recovery under the existing admission rules. Preview remains a separate,
+The limit ends the execution normally. A SQL Server table cursor can pick
+up ordered appends on the next authorized round even without follow. Existing
+rows edited behind that cursor require a different selection contract such
+as a query window with protected writes. The same automatic interval and
+restart rules apply as for windowed collection. Preview remains a separate,
 bounded one-time read with no ACK/checkpoint changes. Oracle does not
 advertise follow. This adds no scheduler or alternative DAG/recovery state.
 
