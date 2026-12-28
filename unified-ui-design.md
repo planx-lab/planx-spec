@@ -102,6 +102,14 @@ Long data-dependent action labels may wrap inside their available width. Verify
 both English and Simplified Chinese in the actual browser, including narrow
 configuration panels and hover/disabled states.
 
+Use the available space for data and editing. At the default browser scale,
+desktop forms and navigation use 13 px text, field labels and secondary details
+use 12 px, and panel headings use 14–16 px. Allow browser zoom. Aim for 30 px
+desktop controls and preserve 44 px touch controls on small screens. Fit short
+choices and quantities to their content, align related inputs on the same line
+where they fit, and let SQL, expressions and JSON grow with their contents.
+Keep validation messages, write warnings and pending changes visible.
+
 ### 4.2 Information architecture
 
 Build and Operate are related activities in one app. Keep pipeline, execution,
@@ -527,6 +535,34 @@ read, a compatibility check or an execution.
 - Execution evidence distinguishes target commits, source confirmation,
   checkpoints/recovery conditions and InFlight release. A retry-looking button
   must not conceal uncertain delivery or imply rollback of prior commits.
+
+### 4.5 Editing a list or reviewing a change
+
+Show ordered operations in execution order. Give each row a stable editing
+identity and show its position, operation and affected field names. Keep
+literal values, expressions and credentials out of summaries. Offer only
+the operations advertised by the current component. Keep conditional
+fields and validation under the existing schema and form hints.
+
+Let users type exact field names or pick names already configured on the
+directly connected source or target. Show names from earlier mapping steps as
+references only. Do not merge different target branches or offer columns the
+sink supplies itself. Missing suggestions never block a new name. Selecting a
+name does not discover metadata, derive a schema or validate a mapping.
+
+Use the same disclosure pattern for record fields, including the declared
+type and nullability when present. Preserve exact numbers, nested fields,
+extensions and unset values. Searching and expanding rows must preserve
+unapplied input and make errors reachable. Do not reorder a filtered subset.
+Keep the raw editor available. Show the active serialization and local
+validation separately in the specification preview.
+
+Keep each parallel lookup's settings separate from the shared limits.
+Make credential choices and the affected resources visible before applying
+a connection change. Keep field selection, preview limits and execution
+confirmation distinct. Reviewing or filtering a selection does not apply it.
+Keep recovery evidence and required operator acknowledgements visible before
+an operator can proceed.
 
 ## 5. Acceptance
 
