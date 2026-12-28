@@ -26,6 +26,7 @@ This directory contains Architecture Decision Records (ADRs) for Planx 4.0.
 | [018](018-versioned-managed-connection-runtime-leases.md) | Versioned managed PostgreSQL runtime leases | ACCEPTED |
 | [019](019-execution-definition-snapshots-and-bounded-history.md) | Execution definition snapshots and bounded history reads | ACCEPTED |
 | [020](020-designer-source-in-engine.md) | Designer source in Engine | ACCEPTED |
+| [021](021-complete-read-delivery.md) | Completed read publication | ACCEPTED |
 
 ## Reading Order
 

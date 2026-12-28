@@ -121,7 +121,9 @@ Official implementations live in Engine domain packages. Their descriptors
 and factories register in the single Catalog and execute through direct calls.
 Source and Sink components for the same database share the SQL domain where
 appropriate. Drivers, SQL dialects and type conversion do not enter the generic
-Executor.
+Executor. [ADR-021](adr/021-complete-read-delivery.md) adds an optional,
+explicitly accounted end-of-run write for an eligible complete read. Only the
+owner interprets its configuration. Cleanup never publishes a receipt.
 
 There is no separate official external implementation, per-database runtime,
 loopback RPC or required `planx-plugin-{database}` repository.

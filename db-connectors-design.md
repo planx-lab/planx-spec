@@ -1102,3 +1102,50 @@ Queue progress belongs to broker ACKs; `rabbitmq.consumer.v1` is a recovery scop
 not a local offset. Recovery reports and the UI identify broker remaining or
 redelivered messages, retain unknown historical identity and preserve explicit
 operator reconciliation. There is no new automatic reconnect or retry framework.
+
+<a id="complete-delivery"></a>
+## 16. Completed read publication (ADR-021)
+
+The only new repeated INSERT path is an explicitly bound, isolated execution
+dataset. The SQL Source requires `read_contract=complete_read_only_reenumeration`,
+a stable namespace, complete unique key fields and no cursor, follow or
+`query_window`. A resource assessment key alone does not imply progress.
+The normal key and row limits apply across batches. A late duplicate, timeout
+or limit excess fails the run. Only the configured result is covered. The
+operator must check consistent read isolation and match the scope declaration
+to the actual selection. Never infer completeness from a page, recent window,
+mutable filter, row counts alone or an undeclared ordinary query.
+
+`processors/json-pack` emits one String object per input row in configured
+`fields` order, plus explicitly retained fields. The schema must declare each
+selection. Absent row values are omitted, NULL becomes JSON null and present
+scalars become escaped strings. Preserve text whitespace, integer and Decimal
+precision, declared fractional precision and civil time. Encode binary as
+base64. Typed UUIDs use canonical lowercase text in JSON. Optional
+`uuid_format=lowercase` also converts retained UUIDs to String. No guessing
+from arbitrary text. Reject invalid UTF-8, nested selections, name collisions
+and byte overflow. A lost or transformed key invalidates keyed-write evidence.
+No token, namespace or execution metadata is implicitly added to the object.
+
+The PostgreSQL Sink uses `write_mode=insert` and `on_complete_insert` with
+a distinct existing `table`, mandatory `batch_id_column` on both tables and
+an ordered `columns` list. Each entry names a `column`, a destination
+`scope` (default `completion`, or `detail` / `both`) and either a literal
+String `value` or a `from` binding. The bindings are `execution_id` (String),
+`started_at` (UTC Timestamp), `committed_rows` (Int64, required once on the
+receipt) and `completed_at` (UTC Timestamp at attempted publication). The
+last two are receipt-only. Timestamps have microsecond precision. Sink-owned
+fields cannot shadow incoming detail fields. Explicit detail column selection
+covers incoming fields only. Validate both targets with their effective
+schemas, including on empty input. Require an existing usable unique key on
+the receipt that contains the batch ID and only supplied non-null columns.
+Use bound parameters, the same managed Connection and existing byte, row,
+statement, timeout and ownership bounds. Require each INSERT to affect exactly
+its requested row count before commit. Successful detail transactions alone
+advance the counter. A zero count is a valid completed read.
+
+A receiver must pair rows and receipt by the same execution ID and scope,
+check counts, and separately verify keys and scope before acting on absence.
+Do not infer gaps from database sequence values. Do not retry an uncertain
+receipt. No extra SQLite state, cross-run deduplication or delete processing.
+See [ADR-021](adr/021-complete-read-delivery.md) for lifecycle and recovery.

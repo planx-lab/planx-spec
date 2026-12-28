@@ -137,7 +137,9 @@ HTTP opt-in complete read-only enumeration carries stable source identity and
 restarts at the configured first page; HTTP and Influx window replay remain
 Source-owned assessments under the existing manual reconciliation contract.
 Sources that re-enumerate require every Sink's pure repeatable-write check;
-the current approved path is PostgreSQL source-identity-protected upsert.
+use PostgreSQL source-identity-protected upsert or the restricted single-target
+completed read publication defined in ADR-021 under its
+whole-path checks. Ordinary INSERT and checkpointed publication remain ineligible.
 Factory declarations do not prove target trigger effects or grant recovery.
 
 The HTTP/SOAP time-window continuation slice in the current completion plan

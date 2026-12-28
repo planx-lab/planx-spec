@@ -135,6 +135,14 @@ Unavailable observations never become manual or healthy. List/detail reads do
 not authorize, stop or recover work and do not probe connections. The existing
 tenant/page list poll owns refresh; rows do not keep another automatic state.
 
+Task search and automatic-run filters apply across the current tenant before
+counting and pagination. `GET /api/pipelines` accepts an optional `q` (trimmed
+literal substring of the name or ID, up to 256 characters, case-insensitive for
+ASCII letters) and `automatic=enabled|manual`. Enabled includes tasks needing
+attention while still authorized. Manual includes paused tasks and tasks without
+authorization. Omitting either filter leaves that dimension unrestricted.
+Changing filters returns to page one and keeps the existing read permissions.
+
 User-facing copy uses concise, consistent operator terms. Persistent help
 explains the current action, result or next step; shared boundaries are stated
 once. For a selected Sink, schema derivation, target comparison and checking
@@ -480,6 +488,24 @@ never create or alter a target. This authorization does not cover ALTER, TRUNCAT
 or DROP. Target and Connection changes invalidate the plan and its confirmation.
 
 ### 4.4 Behavioral details
+
+Keep the existing brand mark, theme choices and translated controls. On desktop
+the navigation can collapse to labelled icons. On small screens it remains a
+drawer. A compact header separates saved state, local checks, run confirmation
+and automatic runs. Let authors open a list of outstanding items and go to the
+affected field or node without discarding draft input. Local checks never stand
+in for server validation or a successful write.
+
+The graph can fit horizontally or vertically. Respect manual positioning and
+preserve branches and joins. Show short, non-sensitive node summaries. Offer
+component selection at a node or on an edge using the same graph operations as
+the configuration panel. Keep the current node when switching to samples and
+structure. Let users select another node even in the expanded data view. Report
+panel widths during resize and support double-click reset as well as keyboard
+controls. Group configuration fields, keep the editor mode and principal actions
+reachable while scrolling and preserve access to raw JSON. Link mapping issues
+to the relevant input. Navigation and layout changes never initiate a sample
+read, a compatibility check or an execution.
 
 - The right data area shows actual current-stage input/output, exact values,
   NULL/presence, field metadata and scoped diagnostics.
