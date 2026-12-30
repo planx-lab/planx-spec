@@ -163,6 +163,49 @@ attention while still authorized. Manual includes paused tasks and tasks without
 authorization. Omitting either filter leaves that dimension unrestricted.
 Changing filters returns to page one and keeps the existing read permissions.
 
+#### Preparing and operating saved tasks
+
+An empty workspace offers Connections directly. Use the same Catalog profiles,
+structured editor and explicit tests as node configuration. Distinguish the
+display name, generated resource ID and database login. Show only nonsecret
+metadata. A saved resource does not prove that a connection test succeeded.
+
+Import reads canonical v4 task definitions locally. Review the destination
+workspace and resolve missing references against compatible ready resources.
+Operators can create a connection without leaving the import. Reuse one explicit
+choice for matching references and component kinds. Preserve the DAG, exact
+numbers, query text and range guards. Never import credentials, execution
+records, automatic authorization or checkpoints as task configuration.
+
+Keep connection selection separate from reviewing the task list. Show each
+binding once with its database and login. Keep generated IDs available in
+details. Summarize each task by name, source, target and read mode. Expand a
+task to inspect the SQL, limits and fixed values. Keep confirmation controls
+outside the scrolling list. Identify managed fields from the component
+declaration, including nested fields.
+
+Copy starts from a saved definition. Require a distinct name and explicit
+review of the source, target, source namespace and any fixed receipt values.
+Show these values by their configured column names without interpreting business
+meaning. Both operations only create new manual drafts. They never update a
+shared connection or change the original task. Show per-task save outcomes.
+Resolve uncertain outcomes against the task list before creating anything again.
+
+For selected tasks, show saved scope, connection bindings, latest status and
+automatic authorization before explicit confirmation. Manual runs, enabling
+automatic runs and pausing are separate actions using existing single-task
+contracts. Preserve revision and request identity checks. Report each outcome
+independently. Review explicit rejections separately from accepted or unknown
+requests. State which tasks need another check and that the user still has to confirm
+before anything runs. Do not offer another submission for an unknown outcome.
+Do not navigate away from remaining submissions through result links.
+Neither selection nor a shared interval ensures simultaneous delivery.
+
+Show a reason and a next step when preview is unavailable in the configured
+mode. Arbitrary SQL queries remain outside the bounded sample contract. Preserve
+the authored SQL, including empty-range predicates. Distinguish unsupported
+mode, policy visibility, connection test failure and a successful empty sample.
+
 User-facing copy uses concise, consistent operator terms. Persistent help
 explains the current action, result or next step; shared boundaries are stated
 once. For a selected Sink, schema derivation, target comparison and checking
