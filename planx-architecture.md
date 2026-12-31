@@ -124,6 +124,11 @@ appropriate. Drivers, SQL dialects and type conversion do not enter the generic
 Executor. [ADR-021](adr/021-complete-read-delivery.md) adds an optional,
 explicitly accounted end-of-run write for an eligible complete read. Only the
 owner interprets its configuration. Cleanup never publishes a receipt.
+[ADR-022](adr/022-window-publication.md) defers only the terminal window ACK
+until after the receipt. The resource lease binds a pending publication to the
+original batch and both positions. A separate recovery execution may verify
+that batch through its Sink and resume only its Source confirmation. Unresolved
+publication cannot authorize another write.
 
 There is no separate official external implementation, per-database runtime,
 loopback RPC or required `planx-plugin-{database}` repository.

@@ -619,6 +619,14 @@ confirmation distinct. Reviewing or filtering a selection does not apply it.
 Keep recovery evidence and required operator acknowledgements visible before
 an operator can proceed.
 
+For [window publication](adr/022-window-publication.md), show the original
+batch ID, exact range and count separately from the most recent verification.
+Distinguish a verification-only execution from a new extraction. A confirmed
+receipt requires only progress confirmation. An ambiguous receipt requires an
+explicit choice and evidence. Explain when a new batch will be written. Never
+preselect a verdict. Explain why editing a protected task or changing its
+connection must wait.
+
 ## 5. Acceptance
 
 Exercise the same user workflow with approved real database environments.

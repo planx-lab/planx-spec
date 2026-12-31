@@ -52,6 +52,9 @@ A node failure cancels the run and triggers bounded cleanup. The affected
 uncompleted delivery is not acknowledged as successful. A sibling target may
 already have committed; cancellation cannot roll that commit back. Automatic
 retry is absent. Only explicitly supported recovery candidates are eligible.
+[ADR-022](adr/022-window-publication.md) allows one separate check of the
+original window receipt. The check may confirm the original checkpoint.
+It cannot publish data or read the next window.
 
 ---
 

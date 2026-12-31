@@ -27,6 +27,7 @@ This directory contains Architecture Decision Records (ADRs) for Planx 4.0.
 | [019](019-execution-definition-snapshots-and-bounded-history.md) | Execution definition snapshots and bounded history reads | ACCEPTED |
 | [020](020-designer-source-in-engine.md) | Designer source in Engine | ACCEPTED |
 | [021](021-complete-read-delivery.md) | Completed read publication | ACCEPTED |
+| [022](022-window-publication.md) | Window publication and receipt verification | ACCEPTED |
 
 ## Reading Order
 
@@ -44,6 +45,7 @@ Read **ADR-017 first** for the current approved integration scope and precise su
 8. **ADR-015** — Historical runtime modes; superseded by ADR-017
 9. **ADR-016** — Multi-Sink fan-out: completion ledger, ACK, InFlight (extends ADR-005 §4 + ADR-006 §5) — **read before relaxing Sink cardinality**
 10. **ADR-018/019** — PostgreSQL runtime reuse and execution-definition snapshot/history read decisions
+11. **ADR-021/022** — Complete reads, publication of bounded windows and verification of the original receipt
 
 ## Status Legend
 

@@ -131,15 +131,21 @@ adds explicit, revision/Connection-bound task intent in the control plane.
 Only durably successful bounded executions continue after a fixed delay through
 ordinary admission and durable request deduplication. Saving never enables it;
 disabling prevents the next launch without cancelling the current execution.
-Failure, uncertainty or binding changes pause for an operator. This does not
-authorize a generic scheduler, automatic retry/reconciliation or Runtime changes.
+Failure, uncertainty or binding changes pause for an operator, except for
+the separate receipt check authorized in ADR-022 below. No general scheduler
+or automatic retry is authorized.
 HTTP opt-in complete read-only enumeration carries stable source identity and
 restarts at the configured first page; HTTP and Influx window replay remain
 Source-owned assessments under the existing manual reconciliation contract.
 Sources that re-enumerate require every Sink's pure repeatable-write check;
 use PostgreSQL source-identity-protected upsert or the restricted single-target
 completed read publication defined in ADR-021 under its
-whole-path checks. Ordinary INSERT and checkpointed publication remain ineligible.
+whole-path checks. [ADR-022](adr/022-window-publication.md) additionally allows
+a bounded SQL Server query window on that linear path. Persist its pending
+receipt before publication, then confirm the receipt before source progress.
+Only the original batch may be checked in a separate, bounded recovery attempt.
+No automatic retransmission or general retry is authorized. Ordinary INSERT
+and other checkpointed publication remain ineligible.
 Factory declarations do not prove target trigger effects or grant recovery.
 
 The HTTP/SOAP time-window continuation slice in the current completion plan

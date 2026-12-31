@@ -1158,7 +1158,7 @@ operator reconciliation. There is no new automatic reconnect or retry framework.
 <a id="complete-delivery"></a>
 ## 16. Completed read publication (ADR-021)
 
-The only new repeated INSERT path is an explicitly bound, isolated execution
+The ADR-021 repeated INSERT path is an explicitly bound, isolated execution
 dataset. The SQL Source requires `read_contract=complete_read_only_reenumeration`,
 a stable namespace, complete unique key fields and no cursor, follow or
 `query_window`. A resource assessment key alone does not imply progress.
@@ -1201,3 +1201,33 @@ check counts, and separately verify keys and scope before acting on absence.
 Do not infer gaps from database sequence values. Do not retry an uncertain
 receipt. No extra SQLite state, cross-run deduplication or delete processing.
 See [ADR-021](adr/021-complete-read-delivery.md) for lifecycle and recovery.
+
+<a id="window-publication"></a>
+## 17. Window publication and receipt verification (ADR-022)
+
+[ADR-022](adr/022-window-publication.md) permits a SQL Server complete query
+with a bounded `query_window` in the linear publication path of section 16.
+Require one result set. Keep all key, limit and binding checks. Recovery that
+only confirms a checkpoint checks the live schema by binding the proposed upper
+bound to both ends of the original half-open query. It must not read the next
+window. No due window means no publication.
+A completed empty window publishes zero. Confirm the receipt before saving
+the terminal checkpoint. The existing pending confirmation storage carries a
+distinct publication state. Preserve original and proposed checkpoints, batch,
+counts, precise range, complete contract and connection versions until success.
+
+Optional `on_complete_insert.verify_function` is a trusted, schema-qualified
+PostgreSQL function. Use two ASCII identifiers, each beginning with a letter
+or underscore, followed by letters, underscores or digits, at most 63 bytes.
+System schemas are excluded. Its exact parameters are the original batch ID (text),
+expected detail count (bigint) and static receipt bindings (jsonb object of
+string values, including both-table bindings, excluding detail-only and
+generated values). Grant the writing role execution only on this restricted
+STABLE function. Revoke PUBLIC execution. Neither the function nor the schema
+may be controlled by the writer. The owner must isolate the search path,
+authorize the caller's dataset and verify a unique matching receipt, scope
+and actual detail count, including zero. Keep evidence through outages.
+Invoke with bound parameters under a bounded read-only transaction against
+the primary. Only one boolean true verifies the original publication. Neither
+absence nor an error authorizes a retry. No general table read is required.
+Omit the function to require operator verification on ambiguity.
